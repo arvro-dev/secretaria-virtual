@@ -38,20 +38,25 @@ describe("/api/dados", () => {
     assert.deepEqual(await res.json(), [{ nome: "Ana", mãe: "Maria" }]);
   });
 
-  test("POST insere e recusa linha igual (espacos nas pontas nao contam)", async () => {
-    assert.equal((await call("POST", "/api/dados", { src: SRC, new: { nome: "Bia", mãe: "Joana" } })).status, 201);
+  test("POST insere, devolve a tabela e recusa linha igual (espacos nas pontas nao contam)", async () => {
+    const res = await call("POST", "/api/dados", { src: SRC, new: { nome: "Bia", mãe: "Joana" } });
+    assert.equal(res.status, 201);
+    assert.deepEqual(await res.json(), [{ nome: "Ana", mãe: "Maria" }, { nome: "Bia", mãe: "Joana" }]);
     assert.equal((await call("POST", "/api/dados", { src: SRC, new: { mãe: " Joana ", nome: "Bia" } })).status, 409);
   });
 
-  test("PUT troca a linha e recusa linha antiga que nao existe mais", async () => {
+  test("PUT troca a linha, devolve a tabela e recusa linha antiga que nao existe mais", async () => {
     const old = { nome: "Ana", mãe: "Maria" };
-    assert.equal((await call("PUT", "/api/dados", { src: SRC, old, new: { nome: "Ana Maria", mãe: "Maria" } })).status, 204);
+    const res = await call("PUT", "/api/dados", { src: SRC, old, new: { nome: "Ana Maria", mãe: "Maria" } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), [{ nome: "Ana Maria", mãe: "Maria" }, { nome: "Bia", mãe: "Joana" }]);
     assert.equal((await call("PUT", "/api/dados", { src: SRC, old, new: { nome: "X", mãe: "Y" } })).status, 404);
   });
 
-  test("DELETE apaga a linha e, com delete-all, a tabela inteira", async () => {
-    assert.equal((await call("DELETE", "/api/dados", { src: SRC, old: { nome: "Bia", mãe: "Joana" } })).status, 204);
-    assert.deepEqual(await (await getTable()).json(), [{ nome: "Ana Maria", mãe: "Maria" }]);
+  test("DELETE apaga a linha devolvendo a tabela e, com delete-all, a tabela inteira", async () => {
+    const res = await call("DELETE", "/api/dados", { src: SRC, old: { nome: "Bia", mãe: "Joana" } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), [{ nome: "Ana Maria", mãe: "Maria" }]);
 
     assert.equal((await call("DELETE", "/api/dados", { src: SRC, "delete-all": true })).status, 204);
     assert.equal((await getTable()).status, 404);

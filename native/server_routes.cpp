@@ -46,6 +46,23 @@ namespace
     send_error(res, status, db_status_message(st));
   }
 
+  // Depois de uma gravacao: responde a tabela atual do arquivo. A leitura e
+  // separada da gravacao (o db nao muda), entao o que outro programa gravou
+  // no intervalo tambem vem. Se a leitura falhar (tabela apagada ou travada
+  // nesse meio tempo), responde no_body_status sem corpo: a gravacao deu
+  // certo e nao pode parecer erro, para o usuario nao repetir a operacao.
+  void send_table(httplib::Response& res, const fs::path& path, int status, int no_body_status)
+  {
+    CsvTable table;
+    if (DB::read(path, table) != DbStatus::Ok)
+    {
+      res.status = no_body_status;
+      return;
+    }
+    res.status = status;
+    res.set_content(csv_to_json(table), "application/json");
+  }
+
   // "PASTA/NOME" (UTF-8) -> <pasta de dados>/PASTA/NOME.csv
   fs::path table_path(const std::string& src)
   {
@@ -129,7 +146,7 @@ namespace
     res.set_content(csv_to_json(table), "application/json");
   }
 
-  // POST /api/dados  {"src": "...", "new": {...}}
+  // POST /api/dados  {"src": "...", "new": {...}}     -> 201 com a tabela
   void create_data(const httplib::Request& req, httplib::Response& res)
   {
     json::Document body;
@@ -140,10 +157,10 @@ namespace
     const DbStatus st = DB::insert_val(path, new_row);
     if (st != DbStatus::Ok) return send_db_error(res, st);
 
-    res.status = 201;
+    send_table(res, path, 201, 201);
   }
 
-  // PUT /api/dados  {"src": "...", "old": {...}, "new": {...}}
+  // PUT /api/dados  {"src": "...", "old": {...}, "new": {...}}   -> 200 com a tabela
   void update_data(const httplib::Request& req, httplib::Response& res)
   {
     json::Document body;
@@ -156,11 +173,11 @@ namespace
     const DbStatus st = DB::update_val(path, old_row, new_row);
     if (st != DbStatus::Ok) return send_db_error(res, st);
 
-    res.status = 204;
+    send_table(res, path, 200, 204);
   }
 
-  // DELETE /api/dados  {"src": "...", "old": {...}}      apaga a linha
-  //                    {"src": "...", "delete-all": true}  apaga a tabela inteira
+  // DELETE /api/dados  {"src": "...", "old": {...}}      apaga a linha -> 200 com a tabela
+  //                    {"src": "...", "delete-all": true}  apaga a tabela inteira -> 204
   void delete_data(const httplib::Request& req, httplib::Response& res)
   {
     json::Document body;
@@ -170,18 +187,20 @@ namespace
     const auto all = body.FindMember("delete-all");
     const bool delete_all = all != body.MemberEnd() && all->value.IsBool() && all->value.GetBool();
 
-    DbStatus st;
     if (delete_all)
-      st = DB::remove(path);
-    else
     {
-      Row old_row;
-      if (!parse_row(body, "old", res, old_row)) return;
-      st = DB::delete_val(path, old_row);
+      const DbStatus st = DB::remove(path);
+      if (st != DbStatus::Ok) return send_db_error(res, st);
+      res.status = 204;
+      return;
     }
+
+    Row old_row;
+    if (!parse_row(body, "old", res, old_row)) return;
+    const DbStatus st = DB::delete_val(path, old_row);
     if (st != DbStatus::Ok) return send_db_error(res, st);
 
-    res.status = 204;
+    send_table(res, path, 200, 204);
   }
 
   // --------------------------------------------------------------------------
