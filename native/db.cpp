@@ -136,7 +136,7 @@ const char* db_status_message(DbStatus st)
 DbStatus DB::read(const fs::path& path, CsvTable& out)
 {
   CsvFile file;
-  return open_table(path, OpenMode::Existing, file, out);
+  return open_table(path, OpenMode::ReadOnly, file, out);   // sem trava
 }
 
 DbStatus DB::create(const fs::path& path, const std::vector<std::string>& columns)

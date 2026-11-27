@@ -21,20 +21,28 @@ enum class FileStatus
 
 enum class OpenMode
 {
-  Existing,         // falha com NotFound se o arquivo nao existir
-  CreateIfMissing,  // cria o arquivo (e as pastas) se nao existir
+  Existing,         // trava; falha com NotFound se o arquivo nao existir
+  CreateIfMissing,  // trava; cria o arquivo (e as pastas) se nao existir
+  ReadOnly,         // so leitura, sem travar; falha com NotFound se nao existir
 };
 
 // Arquivo aberto com trava obrigatoria do Windows: enquanto estiver aberto,
 // nenhum outro programa (Excel, Bloco de Notas, outro componente, outra
-// maquina na rede) consegue gravar ou apagar o arquivo; so ler.
+// maquina na rede) consegue gravar no arquivo; so ler.
 // A trava e liberada ao fechar (close() ou destrutor), inclusive se o
 // processo cair.
+//
+// Com ReadOnly nao ha trava: abre mesmo com o arquivo aberto em outro
+// programa (inclusive para escrita, como o Excel faz) e nao atrapalha quem
+// vai gravar. Como write_all() troca o arquivo inteiro de uma vez, quem le
+// ve o conteudo antigo ou o novo, nunca a metade de uma gravacao.
 class LockedFile
 {
 private:
   void* m_handle = nullptr;   // HANDLE (evita incluir windows.h aqui)
+  fs::path m_path;
   bool m_created = false;
+  bool m_read_only = false;
 
 public:
   static constexpr std::size_t MAX_READ = 64u * 1024 * 1024;
@@ -58,9 +66,12 @@ public:
   // Le o arquivo inteiro (no maximo max_size bytes).
   FileStatus read_all(std::string& out, std::size_t max_size = MAX_READ);
 
-  // Substitui todo o conteudo do arquivo.
+  // Substitui todo o conteudo do arquivo de forma atomica: grava em
+  // "<arquivo>.tmp" e troca pelo original. Depois disso o handle continua
+  // aberto no arquivo antigo (ja apagado): nao leia nem grave de novo.
+  // Recusado (IoError) se aberto com ReadOnly.
   FileStatus write_all(std::string_view data);
 
-  // Apaga o arquivo e fecha.
+  // Apaga o arquivo e fecha. Recusado (IoError) se aberto com ReadOnly.
   FileStatus remove();
 };

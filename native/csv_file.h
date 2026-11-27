@@ -42,6 +42,7 @@ enum class CsvStatus
 // Arquivo .csv aberto e travado (LockedFile, de locked_file.h). Enquanto o
 // CsvFile estiver aberto, nenhum outro programa consegue gravar no .csv,
 // entao um ler-modificar-gravar fica protegido do inicio ao fim.
+// Com OpenMode::ReadOnly so le, sem travar.
 class CsvFile
 {
 private:

@@ -1,7 +1,8 @@
 // Testes da API do nat_comp (componente nativo).
 
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { get } from "node:http";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -82,6 +83,78 @@ describe("/api/dados", () => {
   test("src com quebra de linha nao cria linha falsa no log", async () => {
     await call("GET", `/api/dados?src=${encodeURIComponent("x\n2000-01-01 00:00:00 [INFO] falso")}`);
     assert.doesNotMatch(await readFile(server.logFile, "utf8"), /^2000-01-01/m);
+  });
+});
+
+describe("leitura sem trava e gravacao atomica", () => {
+  const TABLE = "TRANSPORTE ESCOLAR/CONCORRENCIA";
+  const file = () => join(server.dataDir, `${TABLE}.csv`);
+  const rows = (n) => Array.from({ length: n }, (_, i) => ({ nome: `Aluno ${i}`, sala: "1º A" }));
+  const toCsv = (list) => "﻿nome;sala\r\n" + list.map((r) => `${r.nome};${r.sala}\r\n`).join("");
+  const getTable = () => call("GET", `/api/dados?src=${encodeURIComponent(TABLE)}`);
+
+  // Abre o .csv como o Excel: leitura e escrita, deixando os outros so lerem.
+  async function holdLikeExcel(path) {
+    const ps = spawn(
+      "powershell",
+      ["-NoProfile", "-Command", "$f=[IO.File]::Open($env:CSV,'Open','ReadWrite','Read'); 'ok'; [Console]::In.ReadLine() | Out-Null; $f.Close()"],
+      { env: { ...process.env, CSV: path } },
+    );
+    await new Promise((ok, fail) => {
+      ps.stdout.once("data", ok);
+      ps.once("exit", () => fail(new Error("powershell nao abriu o arquivo")));
+    });
+    return () => new Promise((ok) => (ps.once("exit", ok), ps.stdin.end("\n")));
+  }
+
+  test("GET le a tabela aberta para escrita em outro programa, e a gravacao continua travada", async () => {
+    await writeFile(file(), toCsv(rows(2)));
+    const release = await holdLikeExcel(file());
+    try {
+      const res = await getTable();
+      assert.equal(res.status, 200);
+      assert.deepEqual(await res.json(), rows(2));
+
+      assert.equal((await call("POST", "/api/dados", { src: TABLE, new: { nome: "X", sala: "Y" } })).status, 423);
+    } finally {
+      await release();
+    }
+  });
+
+  test("GET durante gravacoes ve sempre a tabela inteira, e nao sobra .tmp", async () => {
+    const BASE = 3000;
+    const WRITES = 20;
+    await writeFile(file(), toCsv(rows(BASE)));
+
+    let writing = true;
+    const writer = (async () => {
+      for (let i = 0; i < WRITES; i++) {
+        const res = await call("POST", "/api/dados", { src: TABLE, new: { nome: `Novo ${i}`, sala: "2º B" } });
+        assert.equal(res.status, 201);
+        await res.arrayBuffer();
+      }
+      writing = false;
+    })();
+
+    const reader = async () => {
+      let reads = 0;
+      while (writing) {
+        const res = await getTable();
+        assert.equal(res.status, 200);
+        const table = await res.json();
+        // Antiga ou nova inteira: as BASE linhas originais e de 0 a WRITES novas, completas.
+        assert.ok(table.length >= BASE && table.length <= BASE + WRITES, `${table.length} linhas`);
+        assert.deepEqual(table.slice(0, BASE), rows(BASE));
+        table.slice(BASE).forEach((r, i) => assert.deepEqual(r, { nome: `Novo ${i}`, sala: "2º B" }));
+        reads++;
+      }
+      return reads;
+    };
+
+    const [, ...reads] = await Promise.all([writer, reader(), reader()]);
+    assert.ok(reads.every((n) => n > 0), "os leitores leram durante as gravacoes");
+    assert.equal((await (await getTable()).json()).length, BASE + WRITES);
+    assert.deepEqual((await readdir(join(server.dataDir, "TRANSPORTE ESCOLAR"))).filter((f) => f.endsWith(".tmp")), []);
   });
 });
 
