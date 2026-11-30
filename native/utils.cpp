@@ -127,17 +127,8 @@ namespace
     std::error_code ec;
     const fs::path b = fs::weakly_canonical(base, ec);
     if (ec) return {};
-    fs::path p = fs::weakly_canonical(path, ec);
-    if (ec)
-    {
-      // O arquivo pode estar no meio de uma troca (LockedFile::write_all) ou
-      // aberto de um jeito que impede consulta-lo: resolve so a pasta dele.
-      const fs::path name = path.filename();
-      if (name.empty() || name == "." || name == "..") return {};
-      ec.clear();
-      p = fs::weakly_canonical(path.parent_path(), ec) / name;
-      if (ec) return {};
-    }
+    const fs::path p = fs::weakly_canonical(path, ec);
+    if (ec) return {};
 
     return p.lexically_relative(b);
   }
