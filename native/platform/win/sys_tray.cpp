@@ -19,11 +19,12 @@ namespace
   constexpr UINT WM_TRAY = WM_APP + 1;
   constexpr const wchar_t* CLASS_NAME = L"SecretariaVirtualTray";
 
-  enum MenuId : UINT { ID_RESTART = 1, ID_EXIT, ID_CONFIG };
+  enum MenuId : UINT { ID_RESTART = 1, ID_EXIT, ID_CONFIG, ID_DATA_DIR };
 
   struct TrayState
   {
     fs::path config_file;
+    std::function<void()> change_data_dir;
     NOTIFYICONDATAW icon{};
     UINT taskbar_created = 0;   // o Explorer reiniciou: o icone precisa voltar
     SysTray::Action action = SysTray::Action::Exit;
@@ -41,9 +42,10 @@ namespace
   void show_menu(HWND hwnd)
   {
     HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, ID_CONFIG, L"Abrir Configuração...");
+    AppendMenuW(menu, MF_STRING, ID_DATA_DIR, L"Mudar Pasta de Dados...");
     AppendMenuW(menu, MF_STRING, ID_RESTART, L"Reiniciar");
     AppendMenuW(menu, MF_STRING, ID_EXIT, L"Encerrar");
-    AppendMenuW(menu, MF_STRING, ID_CONFIG, L"Abrir Configuração...");
 
     POINT pt;
     GetCursorPos(&pt);
@@ -81,6 +83,7 @@ namespace
           case ID_RESTART: quit(hwnd, *state, SysTray::Action::Restart); return 0;
           case ID_EXIT:    quit(hwnd, *state, SysTray::Action::Exit);    return 0;
           case ID_CONFIG:  open_config(state->config_file);              return 0;
+          case ID_DATA_DIR: state->change_data_dir();                    return 0;
         }
         break;
 
@@ -93,10 +96,11 @@ namespace
   }
 }  // namespace
 
-SysTray::Action SysTray::run(const fs::path& config_file)
+SysTray::Action SysTray::run(const fs::path& config_file, const std::function<void()>& change_data_dir)
 {
   TrayState state;
   state.config_file = config_file;
+  state.change_data_dir = change_data_dir;
   state.taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
 
   const HINSTANCE inst = GetModuleHandleW(nullptr);

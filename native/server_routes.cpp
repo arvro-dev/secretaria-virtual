@@ -187,6 +187,11 @@ namespace
     res.status = 204;
   }
 
+  /*
+  Rotas de configuracao desativadas: a pasta de dados agora muda pelo menu
+  da bandeja ("Mudar Pasta de Dados...", ver main.cpp), e a porta e o
+  usuario pelo "Abrir Configuracao...".
+
   // --------------------------------------------------------------------------
   // Configuracao
   // --------------------------------------------------------------------------
@@ -247,6 +252,7 @@ namespace
 
     send_config(res);
   }
+  */
 }  // namespace
 
 void register_routes(httplib::Server& svr)
@@ -258,6 +264,7 @@ void register_routes(httplib::Server& svr)
   svr.Put ("/api/dados", update_data);
   svr.Delete("/api/dados", delete_data);
 
-  svr.Get("/api/configuracao", get_config);
-  svr.Post("/api/configuracao", post_config);
+  // Desativadas (ver acima):
+  // svr.Get("/api/configuracao", get_config);
+  // svr.Post("/api/configuracao", post_config);
 }

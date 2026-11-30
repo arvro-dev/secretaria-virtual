@@ -4,7 +4,6 @@
 #include <ctime>
 #include <fstream>
 #include <iomanip>
-#include <iostream>
 #include <mutex>
 #include <sstream>
 
@@ -28,21 +27,23 @@ namespace
 
     std::lock_guard<std::mutex> lock(g_mutex);
 
-#ifdef LOG_TO_CONSOLE
-    std::cout << line.str() << std::flush;
-#endif
-
-    const fs::path dir = get_install_dir();
-    if (dir.empty()) return;
+    const fs::path file = log_file();
+    if (file.empty()) return;
 
     std::error_code ec;
-    fs::create_directories(dir, ec);
-    std::ofstream(dir / "log.txt", std::ios::app) << line.str();
+    fs::create_directories(file.parent_path(), ec);
+    std::ofstream(file, std::ios::app) << line.str();
   }
 }  // namespace
 
 void log_info(const std::string& message)  { write("INFO", message); }
 void log_error(const std::string& message) { write("ERRO", message); }
+
+fs::path log_file()
+{
+  const fs::path dir = get_install_dir();
+  return dir.empty() ? fs::path() : dir / "log.txt";
+}
 
 std::string quoted(const fs::path& path)
 {

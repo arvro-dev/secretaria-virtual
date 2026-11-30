@@ -3,7 +3,9 @@
 # NAT_COMP_INCLUDE_DIRS, NAT_COMP_DEFINITIONS, ICON_PATH e as pastas das libs.
 
 set(NAT_COMP_PLATFORM_SOURCES
+  ${CMAKE_CURRENT_SOURCE_DIR}/dialogs.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/locked_file.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/log_window.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/sys_tray.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/system.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/text.cpp
@@ -30,14 +32,13 @@ function(add_nat_comp target httplib_dir winnt)
     WINVER=${winnt}
     ${NAT_COMP_DEFINITIONS}
   )
-  target_link_libraries(${target} PRIVATE ws2_32 shell32)
+  target_link_libraries(${target} PRIVATE ws2_32 shell32 ole32 uuid)
 
-  # Sem log no console: aplicativo de janela, que abre sem a janela do console.
-  if(NOT LOG_TO_CONSOLE)
-    set_property(TARGET ${target} PROPERTY WIN32_EXECUTABLE TRUE)
-    if(MSVC)
-      target_link_options(${target} PRIVATE /ENTRY:mainCRTStartup)   # continua usando main()
-    endif()
+  # Aplicativo de janela: abre sem console. O log aparece numa janela propria
+  # (--console, padrao no Debug), que pode ser fechada sem encerrar o app.
+  set_property(TARGET ${target} PROPERTY WIN32_EXECUTABLE TRUE)
+  if(MSVC)
+    target_link_options(${target} PRIVATE /ENTRY:mainCRTStartup)   # continua usando main()
   endif()
 
   # Linkagem estatica: embute a runtime do C++ (libc++/libstdc++, libunwind,

@@ -93,13 +93,8 @@ set(NAT_COMP_DEFINITIONS
   NAT_COMP_ORIGINS=${ORIGINS}               # origens de origins.txt (CORS)
 )
 
-# Log: sempre em <instalacao>/log.txt. Com LOG_TO_CONSOLE=ON tambem no console;
-# com OFF o .exe abre sem janela de console (so o icone da bandeja).
-#   cmake -S native -B build -DLOG_TO_CONSOLE=OFF
-option(LOG_TO_CONSOLE "Escreve o log tambem no console" ON)
-if(LOG_TO_CONSOLE)
-  list(APPEND NAT_COMP_DEFINITIONS LOG_TO_CONSOLE)
-endif()
+# Log: sempre em <instalacao>/log.txt. A janela do log abre com --console
+# (padrao no Debug); ver main.cpp.
 
 # Icone do executavel (public/ do frontend).
 set(ICON_PATH ${CMAKE_CURRENT_SOURCE_DIR}/../public/favicon.ico)

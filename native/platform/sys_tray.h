@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 
 namespace fs = std::filesystem;
 
@@ -12,6 +13,7 @@ public:
   enum class Action { Restart, Exit };
 
   // Mostra o icone e atende o menu ate o usuario escolher Reiniciar ou
-  // Encerrar. "Abrir Configuracao..." abre config_file no Bloco de Notas.
-  static Action run(const fs::path& config_file);
+  // Encerrar. "Abrir Configuracao..." abre config_file no Bloco de Notas;
+  // "Mudar Pasta de Dados..." chama change_data_dir.
+  static Action run(const fs::path& config_file, const std::function<void()>& change_data_dir);
 };

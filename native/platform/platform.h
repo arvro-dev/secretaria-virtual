@@ -60,8 +60,32 @@ bool enable_autostart(const fs::path& exe, long& error);
 // Remove o registro. Nao e erro se ele ja nao existir.
 bool disable_autostart(long& error);
 
-// Inicia uma nova instancia do executavel.
-bool start_new_instance();
+// Inicia uma nova instancia do executavel, com os argumentos dados (ASCII).
+bool start_new_instance(const std::string& args = "");
+
+// ----------------------------------------------------------------------------
+// Janela do log ("prompt")
+// ----------------------------------------------------------------------------
+
+// Abre a janela do log: uma nova instancia do executavel, so de visualizacao
+// (--log-viewer), que mostra log_file ao vivo. Fechar essa janela nao encerra
+// o app; ela fecha sozinha quando o app encerra.
+bool show_log_window();
+
+// O lado da visualizacao: cria o console, mostra o fim de log_file e segue o
+// arquivo ate o processo parent_pid encerrar. Devolve o codigo de saida.
+int run_log_window(const fs::path& log_file, unsigned long parent_pid);
+
+// ----------------------------------------------------------------------------
+// Janelas do sistema
+// ----------------------------------------------------------------------------
+
+// Janela "Selecionar pasta" do sistema, abrindo em "start" (se existir).
+// false se o usuario cancelar (error = 0) ou se falhar (error = codigo).
+bool pick_folder(const std::string& title, const fs::path& start, fs::path& out, long& error);
+
+// Caixa de mensagem com um botao OK. Textos em UTF-8.
+void show_message(const std::string& title, const std::string& text, bool is_error);
 
 // Descricao de um codigo de erro do sistema, em UTF-8 (ex.: "Acesso negado.").
 std::string system_error_message(long code);

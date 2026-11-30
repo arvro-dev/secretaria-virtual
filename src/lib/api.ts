@@ -6,16 +6,19 @@
 //   - inserir: a linha fica pendente;
 //   - editar ou apagar uma linha pendente: muda so a lista de pendentes;
 //   - editar ou apagar outra linha, ou apagar a tabela: falha (OfflineError).
-// Toda chamada que da certo no servidor dispara o envio dos pendentes.
+// Toda resposta do servidor atualiza o status para "online", e isso dispara
+// o envio dos pendentes (setStatus).
 import { type Row, pending } from "./pending.ts";
 
 export type { Row };
 
-export type Config = {
-  data: string;
-  port: number;
-  user: string;
-};
+// Rotas de configuracao desativadas no nat_comp: a pasta de dados muda pelo
+// menu da bandeja ("Mudar Pasta de Dados...").
+// export type Config = {
+//   data: string;
+//   port: number;
+//   user: string;
+// };
 
 export const DEFAULT_PORT = 8080;
 
@@ -64,6 +67,11 @@ export function onStatus(fn: (status: Status) => void): () => void {
 }
 function setStatus(status: Status) {
   for (const fn of statusListeners) fn(status);
+
+  // Respondeu: envia os pendentes, sem esperar (quem chamou nao depende
+  // disso). Durante o envio, as respostas dele caem aqui de novo, mas
+  // sendPending devolve o envio em andamento.
+  if (status === "online" && !pending.isEmpty()) void sendPending();
 }
 
 async function request(
@@ -117,12 +125,6 @@ async function insertRow(src: string, row: Row) {
   await request("POST", "/api/dados", { src, new: row });
 }
 
-// Depois de um sucesso no servidor: ele esta no ar, entao envia os pendentes.
-// Sem esperar: quem chamou nao depende disso.
-function online() {
-  if (!pending.isEmpty()) void sendPending();
-}
-
 /**
  * Tabelas: `src` e "PASTA/NOME" (o componente grava <dados>/PASTA/NOME.csv).
  * Erros: OfflineError, ApiError (recusa do servidor) e DuplicateError.
@@ -137,7 +139,6 @@ export const dados = {
       if (e instanceof OfflineError) return null;
       throw e;
     }
-    online();
     return res.json();
   },
 
@@ -149,7 +150,6 @@ export const dados = {
       if (!pending.add(src, row)) throw new DuplicateError();
       return "pending";
     }
-    online();
     return "server";
   },
 
@@ -159,14 +159,12 @@ export const dados = {
       return "pending";
     }
     await request("PUT", "/api/dados", { src, old, new: row });
-    online();
     return "server";
   },
 
   async remove(src: string, old: Row): Promise<Where> {
     if (pending.remove(src, old)) return "pending";
     await request("DELETE", "/api/dados", { src, old });
-    online();
     return "server";
   },
 
@@ -174,7 +172,6 @@ export const dados = {
   async removeAll(src: string): Promise<void> {
     await request("DELETE", "/api/dados", { src, "delete-all": true });
     pending.clear(src);
-    online();
   },
 };
 
@@ -220,11 +217,12 @@ async function send() {
   }
 }
 
-export const configuracao = {
-  async get(): Promise<Config> {
-    return (await request("GET", "/api/configuracao")).json();
-  },
-  async set(config: Config): Promise<void> {
-    await request("POST", "/api/configuracao", config);
-  },
-};
+// Desativadas no nat_comp (ver Config, acima).
+// export const configuracao = {
+//   async get(): Promise<Config> {
+//     return (await request("GET", "/api/configuracao")).json();
+//   },
+//   async set(config: Config): Promise<void> {
+//     await request("POST", "/api/configuracao", config);
+//   },
+// };

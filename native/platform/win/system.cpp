@@ -85,12 +85,13 @@ bool disable_autostart(long& error)
   return r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND;
 }
 
-bool start_new_instance()
+bool start_new_instance(const std::string& args)
 {
   fs::path exe;
   if (!get_executable_path(exe)) return false;
 
   std::wstring cmd = L"\"" + exe.wstring() + L"\"";   // CreateProcessW pode alterar a string
+  if (!args.empty()) cmd += L" " + std::wstring(args.begin(), args.end());   // ASCII
   STARTUPINFOW si{};
   si.cb = sizeof(si);
   PROCESS_INFORMATION pi{};
