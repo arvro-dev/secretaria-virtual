@@ -59,13 +59,22 @@ export class OfflineError extends Error {
 export type Status = "online" | "offline";
 
 // Avisos de mudanca de status (para o store atualizar a tela). Toda chamada
-// informa o status: nao ha verificacao periodica.
+// informa o status; o App tambem faz um ping ao abrir e a cada 30 s.
 const statusListeners = new Set<(status: Status) => void>();
+let lastStatus: Status | undefined;
+
+/**
+ * Avisa fn a cada resposta. Se ja houve alguma, fn recebe o ultimo status na
+ * hora: quem se inscreve depois (ex.: um store carregado junto com a pagina)
+ * nao perde a resposta do primeiro ping.
+ */
 export function onStatus(fn: (status: Status) => void): () => void {
   statusListeners.add(fn);
+  if (lastStatus) fn(lastStatus);
   return () => statusListeners.delete(fn);
 }
 function setStatus(status: Status) {
+  lastStatus = status;
   for (const fn of statusListeners) fn(status);
 
   // Respondeu: envia os pendentes, sem esperar (quem chamou nao depende
