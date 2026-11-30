@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 
 import { appStyle } from "~/app";
 import InfoIcon from "~/assets/info.svg";
+import { NativeStatus } from "~/features/native/NativeStatus";
 
 type AppLayoutProps = {
   children?: JSX.Element;
@@ -22,8 +23,9 @@ export function AppLayout(props: AppLayoutProps) {
           SECRETARIA VIRTUAL
         </a>
 
-        <div class="absolute mx-5 bottom-0 right-0 text-lg hover:underline flex flex-row gap-5">
-          <a class="flex gap-1" href="/sobre">
+        <div class="absolute mx-5 bottom-0 right-0 text-lg flex flex-row items-center gap-5">
+          <NativeStatus />
+          <a class="flex items-center gap-1 hover:underline" href="/sobre">
             <InfoIcon />
             Sobre...
           </a>

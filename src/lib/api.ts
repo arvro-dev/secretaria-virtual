@@ -52,6 +52,20 @@ export class OfflineError extends Error {
   }
 }
 
+/** Se o componente nativo respondeu a ultima chamada. */
+export type Status = "online" | "offline";
+
+// Avisos de mudanca de status (para o store atualizar a tela). Toda chamada
+// informa o status: nao ha verificacao periodica.
+const statusListeners = new Set<(status: Status) => void>();
+export function onStatus(fn: (status: Status) => void): () => void {
+  statusListeners.add(fn);
+  return () => statusListeners.delete(fn);
+}
+function setStatus(status: Status) {
+  for (const fn of statusListeners) fn(status);
+}
+
 async function request(
   method: string,
   path: string,
@@ -66,8 +80,10 @@ async function request(
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
+    setStatus("offline");
     throw new OfflineError();
   }
+  setStatus("online"); // respondeu, mesmo que com erro
 
   if (!res.ok) {
     const err = await res.json().catch(() => null);

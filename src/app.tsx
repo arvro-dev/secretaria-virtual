@@ -1,11 +1,12 @@
 import { Loading } from "solid-js";
 
-import { createRouter } from "@solidjs/router";
+import { createRouter, eagerPreload } from "@solidjs/router";
 import { fileRoutes } from "@solidjs/router/fs";
 
 import { pageRoutes } from "virtual:file-routes";
 
 import "./app.css";
+import { DialogHost } from "./components/ui/dialogs/DialogHost";
 import { sendPending } from "./lib/api";
 
 export const appStyle = {
@@ -16,15 +17,27 @@ export const appStyle = {
   borderCol1: "border-slate-300",
 };
 
-const Router = createRouter({ routes: fileRoutes(pageRoutes) });
-
+// Cada pagina e um arquivo .js separado, baixado so quando aberta. O
+// eagerPreload baixa o das paginas linkadas assim que o navegador fica
+// ocioso, para o clique trocar de pagina sem esperar o download.
+const Router = createRouter({
+  routes: fileRoutes(pageRoutes),
+  preloadLinks: eagerPreload({ all: true }),
+});
 
 // Tenta enviar o que ficou pendente. Sem "await": a tela nao espera o envio,
 // e com o componente nativo fora do ar as linhas so continuam pendentes.
 void sendPending();
 
-
-
 export default function App() {
-  return <Router>{(props) => <Loading>{props.children}</Loading>}</Router>;
+  return (
+    <Router>
+      {(props) => (
+        <>
+          <Loading>{props.children}</Loading>
+          <DialogHost />
+        </>
+      )}
+    </Router>
+  );
 }

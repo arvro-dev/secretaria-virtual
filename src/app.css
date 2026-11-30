@@ -35,3 +35,15 @@ body {
     cursor: pointer;
   }
 }
+
+/* Entrada dos dialogos (Modal): responde ao clique que os abriu. */
+@theme {
+  --animate-dialog-in: dialog-in 150ms ease-out;
+
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+  }
+}
