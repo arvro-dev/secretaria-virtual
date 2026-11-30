@@ -1,7 +1,15 @@
 // Cliente da API do componente nativo (nat_comp), que roda no PC do usuario.
 // O site e estatico: a porta do componente fica no localStorage do navegador.
+//
+// Com o componente fora do ar, as tabelas usam a lista de pendentes
+// (pending.ts):
+//   - inserir: a linha fica pendente;
+//   - editar ou apagar uma linha pendente: muda so a lista de pendentes;
+//   - editar ou apagar outra linha, ou apagar a tabela: falha (OfflineError).
+// Toda chamada que da certo no servidor dispara o envio dos pendentes.
+import { type Row, pending } from "./pending.ts";
 
-export type Row = Record<string, string>;
+export type { Row };
 
 export type Config = {
   data: string;
@@ -27,11 +35,13 @@ export function setPort(port: number) {
 
 /** O servidor respondeu com erro; `status` e o codigo HTTP e `message` o texto de {"err"}. */
 export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
+  // Campo declarado a parte (sem "readonly status" no construtor): o Node roda
+  // este arquivo nos testes so apagando os tipos, e nao aceita essa sintaxe.
+  readonly status: number;
+
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 
@@ -76,28 +86,123 @@ export async function ping(): Promise<boolean> {
   }
 }
 
-/** Tabelas: `src` e "PASTA/NOME" (o componente grava <dados>/PASTA/NOME.csv). */
+/** Linha igual a uma ja pendente (o servidor responderia 409). */
+export class DuplicateError extends Error {
+  constructor() {
+    super("Já existe uma linha igual.");
+  }
+}
+
+/** Onde a operacao ficou: no servidor ou na lista de pendentes. */
+export type Where = "server" | "pending";
+
+// POST direto, sem fallback: usado tambem pelo envio dos pendentes.
+async function insertRow(src: string, row: Row) {
+  await request("POST", "/api/dados", { src, new: row });
+}
+
+// Depois de um sucesso no servidor: ele esta no ar, entao envia os pendentes.
+// Sem esperar: quem chamou nao depende disso.
+function online() {
+  if (!pending.isEmpty()) void sendPending();
+}
+
+/**
+ * Tabelas: `src` e "PASTA/NOME" (o componente grava <dados>/PASTA/NOME.csv).
+ * Erros: OfflineError, ApiError (recusa do servidor) e DuplicateError.
+ */
 export const dados = {
-  async list(src: string): Promise<Row[]> {
-    const res = await request(
-      "GET",
-      `/api/dados?src=${encodeURIComponent(src)}`,
-    );
+  /** Tabela do servidor, ou null se ele estiver fora. */
+  async list(src: string): Promise<Row[] | null> {
+    let res: Response;
+    try {
+      res = await request("GET", `/api/dados?src=${encodeURIComponent(src)}`);
+    } catch (e) {
+      if (e instanceof OfflineError) return null;
+      throw e;
+    }
+    online();
     return res.json();
   },
-  async create(src: string, row: Row): Promise<void> {
-    await request("POST", "/api/dados", { src, new: row });
+
+  async create(src: string, row: Row): Promise<Where> {
+    try {
+      await insertRow(src, row);
+    } catch (e) {
+      if (!(e instanceof OfflineError)) throw e;
+      if (!pending.add(src, row)) throw new DuplicateError();
+      return "pending";
+    }
+    online();
+    return "server";
   },
-  async update(src: string, old: Row, row: Row): Promise<void> {
+
+  async update(src: string, old: Row, row: Row): Promise<Where> {
+    if (pending.has(src, old)) {
+      if (!pending.update(src, old, row)) throw new DuplicateError();
+      return "pending";
+    }
     await request("PUT", "/api/dados", { src, old, new: row });
+    online();
+    return "server";
   },
-  async remove(src: string, old: Row): Promise<void> {
+
+  async remove(src: string, old: Row): Promise<Where> {
+    if (pending.remove(src, old)) return "pending";
     await request("DELETE", "/api/dados", { src, old });
+    online();
+    return "server";
   },
+
+  /** Apaga a tabela no servidor e as linhas pendentes dela. */
   async removeAll(src: string): Promise<void> {
     await request("DELETE", "/api/dados", { src, "delete-all": true });
+    pending.clear(src);
+    online();
   },
 };
+
+let sending: Promise<void> | null = null;
+
+/**
+ * Envia as linhas pendentes ao servidor, uma por vez (a ordem nao importa).
+ *   - 201, ou 409 (ja esta no servidor): sai da lista, sem aviso;
+ *   - 400: continua na lista, com o erro em pending.errors(); nao e reenviada
+ *     ate ser editada ou a pagina ser recarregada;
+ *   - servidor fora, 423, 500...: para e tenta na proxima chance.
+ * Se ja houver um envio em andamento, devolve o mesmo.
+ */
+export function sendPending(): Promise<void> {
+  // Limpa so depois de atribuir: com a lista vazia o envio termina na hora,
+  // e um finally dentro dele rodaria antes da atribuicao, deixando "sending"
+  // preso numa promessa ja resolvida.
+  sending ??= send().finally(() => {
+    sending = null;
+  });
+  return sending;
+}
+
+async function send() {
+  for (const [src, rows] of Object.entries(pending.all())) {
+    for (const row of rows) {
+      if (pending.hasError(src, row)) continue;
+      try {
+        await insertRow(src, row);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) {
+          // ja estava no servidor
+        } else if (e instanceof ApiError && e.status === 400) {
+          pending.setError(src, row, e.message);
+          continue;
+        } else {
+          return;
+        }
+      }
+      // Remove pelo conteudo: a lista pode ter mudado durante o envio.
+      pending.remove(src, row);
+    }
+  }
+}
 
 export const configuracao = {
   async get(): Promise<Config> {

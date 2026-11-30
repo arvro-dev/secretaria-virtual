@@ -6,6 +6,7 @@ import { fileRoutes } from "@solidjs/router/fs";
 import { pageRoutes } from "virtual:file-routes";
 
 import "./app.css";
+import { sendPending } from "./lib/api";
 
 export const appStyle = {
   bgCol1: "bg-slate-800",
@@ -16,6 +17,13 @@ export const appStyle = {
 };
 
 const Router = createRouter({ routes: fileRoutes(pageRoutes) });
+
+
+// Tenta enviar o que ficou pendente. Sem "await": a tela nao espera o envio,
+// e com o componente nativo fora do ar as linhas so continuam pendentes.
+void sendPending();
+
+
 
 export default function App() {
   return <Router>{(props) => <Loading>{props.children}</Loading>}</Router>;
