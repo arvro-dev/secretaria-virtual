@@ -1,9 +1,13 @@
 #include "server_routes.h"
 #include "server_config.h"
 #include "db.h"
+#include "log.h"
+#include "utils.h"
 
 #include <cstdlib>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
@@ -187,6 +191,203 @@ namespace
     res.status = 204;
   }
 
+  // --------------------------------------------------------------------------
+  // Imagens
+  //
+  // Uma imagem por src: "PASTA/NOME" -> <pasta de dados>/PASTA/NOME.<ext>,
+  // com a extensao do formato detectado nos bytes (nao a que o usuario diz).
+  // Arquivos simples, sem trava: gravados por utils (write_byte: .tmp e troca).
+  // --------------------------------------------------------------------------
+
+  constexpr size_t MAX_IMAGE_BYTES = 5u * 1024 * 1024;
+
+  struct ImageType
+  {
+    const char* ext;
+    const char* mime;
+  };
+
+  constexpr ImageType IMAGE_TYPES[] = {
+    {".png",  "image/png"},
+    {".jpg",  "image/jpeg"},
+    {".gif",  "image/gif"},
+    {".webp", "image/webp"},
+  };
+
+  // Formato pela assinatura do arquivo; nullptr se nao for uma imagem aceita.
+  const ImageType* detect_image(std::string_view b)
+  {
+    auto starts = [&](size_t at, std::string_view sig) { return b.size() >= at + sig.size() && b.substr(at, sig.size()) == sig; };
+    if (starts(0, "\x89PNG\r\n\x1a\n"))                   return &IMAGE_TYPES[0];
+    if (starts(0, "\xFF\xD8\xFF"))                        return &IMAGE_TYPES[1];
+    if (starts(0, "GIF87a") || starts(0, "GIF89a"))       return &IMAGE_TYPES[2];
+    if (starts(0, "RIFF") && starts(8, "WEBP"))           return &IMAGE_TYPES[3];
+    return nullptr;
+  }
+
+  // Base64 -> bytes. Aceita tambem um data URL ("data:image/png;base64,...",
+  // o que o FileReader do navegador gera). false se nao for base64 valido.
+  bool decode_base64(std::string_view in, std::string& out)
+  {
+    if (in.rfind("data:", 0) == 0)
+    {
+      const size_t comma = in.find(',');
+      if (comma == std::string_view::npos) return false;
+      in.remove_prefix(comma + 1);
+    }
+    while (!in.empty() && in.back() == '=') in.remove_suffix(1);
+
+    out.clear();
+    out.reserve(in.size() * 3 / 4);
+    unsigned buf = 0;
+    int bits = 0;
+    for (const char c : in)
+    {
+      int v;
+      if (c >= 'A' && c <= 'Z')      v = c - 'A';
+      else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+      else if (c >= '0' && c <= '9') v = c - '0' + 52;
+      else if (c == '+')             v = 62;
+      else if (c == '/')             v = 63;
+      else return false;
+
+      buf = (buf << 6) | static_cast<unsigned>(v);
+      bits += 6;
+      if (bits >= 8)
+      {
+        bits -= 8;
+        out.push_back(static_cast<char>((buf >> bits) & 0xFF));
+      }
+    }
+    return true;
+  }
+
+  // "PASTA/NOME" -> <pasta de dados>/PASTA/NOME (ainda sem extensao).
+  fs::path image_base(const std::string& src)
+  {
+    return ServerConfig::get_instance().data_dir() / fs::u8path(src).relative_path();
+  }
+
+  fs::path with_ext(fs::path base, const ImageType& type)
+  {
+    base += type.ext;
+    return base;
+  }
+
+  // Imagem ja gravada para a src, em qualquer formato aceito.
+  bool find_image(const fs::path& base, fs::path& path, const ImageType*& type)
+  {
+    std::error_code ec;
+    for (const ImageType& t : IMAGE_TYPES)
+      if (fs::is_regular_file(with_ext(base, t), ec))
+      {
+        path = with_ext(base, t);
+        type = &t;
+        return true;
+      }
+    return false;
+  }
+
+  // Le {"src": "...", "bytes": "<base64>"}. Em erro, ja responde.
+  bool parse_image(const httplib::Request& req, httplib::Response& res,
+                   fs::path& base, std::string& bytes, const ImageType*& type)
+  {
+    json::Document body;
+    if (!parse_json(req, res, body)) return false;
+
+    if (!body.HasMember("src") || !body["src"].IsString() || body["src"].GetStringLength() == 0)
+    {
+      send_error(res, 400, "Informe \"src\".");
+      return false;
+    }
+    base = image_base(body["src"].GetString());
+    if (!is_inside_data_dir(with_ext(base, IMAGE_TYPES[0])))
+    {
+      send_error(res, 400, db_status_message(DbStatus::InvalidName));
+      return false;
+    }
+
+    const auto it = body.FindMember("bytes");
+    if (it == body.MemberEnd() || !it->value.IsString() ||
+        !decode_base64({it->value.GetString(), it->value.GetStringLength()}, bytes))
+    {
+      send_error(res, 400, "\"bytes\" deve ser a imagem em base64.");
+      return false;
+    }
+    if (bytes.size() > MAX_IMAGE_BYTES)
+    {
+      send_error(res, 413, "A imagem passa de 5 MB.");
+      return false;
+    }
+
+    type = detect_image(bytes);
+    if (!type)
+    {
+      send_error(res, 400, "Envie uma imagem PNG, JPEG, GIF ou WebP.");
+      return false;
+    }
+    return true;
+  }
+
+  // GET /api/imagem?src=PASTA/NOME          -> os bytes da imagem
+  void get_image(const httplib::Request& req, httplib::Response& res)
+  {
+    const std::string src = req.get_param_value("src");
+    if (src.empty()) return send_error(res, 400, "Informe \"src\".");
+
+    const fs::path base = image_base(src);
+    if (!is_inside_data_dir(with_ext(base, IMAGE_TYPES[0])))
+      return send_error(res, 400, db_status_message(DbStatus::InvalidName));
+
+    fs::path path;
+    const ImageType* type = nullptr;
+    if (!find_image(base, path, type)) return send_error(res, 404, "Imagem nao encontrada.");
+
+    std::vector<char> data;
+    if (!read_bytes(path, data)) return send_error(res, 500, db_status_message(DbStatus::IoError));
+
+    res.set_content(data.data(), data.size(), type->mime);
+  }
+
+  // POST /api/imagem  {"src": "...", "bytes": "<base64>"}   cria -> 201
+  void create_image(const httplib::Request& req, httplib::Response& res)
+  {
+    fs::path base, old;
+    std::string bytes;
+    const ImageType* type = nullptr;
+    const ImageType* old_type = nullptr;
+    if (!parse_image(req, res, base, bytes, type)) return;
+
+    if (find_image(base, old, old_type)) return send_error(res, 409, "A imagem ja existe. Use PUT para trocar.");
+
+    const fs::path path = with_ext(base, *type);
+    if (!write_byte(path, bytes)) return send_error(res, 500, db_status_message(DbStatus::IoError));
+
+    log_info("Imagem gravada: " + quoted(path));
+    res.status = 201;
+  }
+
+  // PUT /api/imagem  {"src": "...", "bytes": "<base64>"}    troca -> 204
+  void update_image(const httplib::Request& req, httplib::Response& res)
+  {
+    fs::path base, old;
+    std::string bytes;
+    const ImageType* type = nullptr;
+    const ImageType* old_type = nullptr;
+    if (!parse_image(req, res, base, bytes, type)) return;
+
+    if (!find_image(base, old, old_type)) return send_error(res, 404, "Imagem nao encontrada.");
+
+    const fs::path path = with_ext(base, *type);
+    if (!write_byte(path, bytes)) return send_error(res, 500, db_status_message(DbStatus::IoError));
+
+    // Mudou de formato (ex.: .png -> .jpg): uma imagem so por src.
+    if (old_type != type) erase(old);
+
+    log_info("Imagem substituida: " + quoted(path));
+    res.status = 204;
+  }
+
   /*
   Rotas de configuracao desativadas: a pasta de dados agora muda pelo menu
   da bandeja ("Mudar Pasta de Dados...", ver main.cpp), e a porta e o
@@ -263,6 +464,10 @@ void register_routes(httplib::Server& svr)
   svr.Post("/api/dados", create_data);
   svr.Put ("/api/dados", update_data);
   svr.Delete("/api/dados", delete_data);
+
+  svr.Get("/api/imagem", get_image);
+  svr.Post("/api/imagem", create_image);
+  svr.Put ("/api/imagem", update_image);
 
   // Desativadas (ver acima):
   // svr.Get("/api/configuracao", get_config);

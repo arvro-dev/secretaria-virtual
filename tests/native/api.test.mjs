@@ -1,7 +1,7 @@
 // Testes da API do nat_comp (componente nativo).
 
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { get } from "node:http";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -89,6 +89,48 @@ describe("/api/dados", () => {
   test("src com quebra de linha nao cria linha falsa no log", async () => {
     await call("GET", `/api/dados?src=${encodeURIComponent("x\n2000-01-01 00:00:00 [INFO] falso")}`);
     assert.doesNotMatch(await readFile(server.logFile, "utf8"), /^2000-01-01/m);
+  });
+});
+
+describe("/api/imagem", () => {
+  const IMG = "TRANSPORTE ESCOLAR/FOTOS/ANA";
+  // PNG 1x1 de verdade; o "JPEG" so precisa da assinatura (FF D8 FF).
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+    "base64",
+  );
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const getImage = (src = IMG) => fetch(`${server.url}/api/imagem?src=${encodeURIComponent(src)}`);
+  const folder = () => join(server.dataDir, "TRANSPORTE ESCOLAR", "FOTOS");
+
+  test("POST grava com a extensao do formato e GET devolve os mesmos bytes", async () => {
+    const dataUrl = "data:image/png;base64," + png.toString("base64"); // como o FileReader gera
+    assert.equal((await call("POST", "/api/imagem", { src: IMG, bytes: dataUrl })).status, 201);
+    assert.deepEqual(await readdir(folder()), ["ANA.png"]);
+
+    const res = await getImage();
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "image/png");
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), png);
+  });
+
+  test("POST recusa imagem que ja existe; PUT troca, inclusive de formato", async () => {
+    assert.equal((await call("POST", "/api/imagem", { src: IMG, bytes: png.toString("base64") })).status, 409);
+
+    assert.equal((await call("PUT", "/api/imagem", { src: IMG, bytes: jpeg.toString("base64") })).status, 204);
+    assert.deepEqual(await readdir(folder()), ["ANA.jpg"]); // uma imagem so por src
+    const res = await getImage();
+    assert.equal(res.headers.get("content-type"), "image/jpeg");
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), jpeg);
+  });
+
+  test("recusa o que nao e imagem, src fora da pasta e imagem inexistente", async () => {
+    const text = Buffer.from("nao sou imagem").toString("base64");
+    assert.equal((await call("POST", "/api/imagem", { src: "FOTOS/X", bytes: text })).status, 400);
+    assert.equal((await call("POST", "/api/imagem", { src: "FOTOS/X", bytes: "@@@" })).status, 400);
+    assert.equal((await call("POST", "/api/imagem", { src: "../../x", bytes: png.toString("base64") })).status, 400);
+    assert.equal((await call("PUT", "/api/imagem", { src: "FOTOS/NAO-EXISTE", bytes: png.toString("base64") })).status, 404);
+    assert.equal((await getImage("FOTOS/NAO-EXISTE")).status, 404);
   });
 });
 
