@@ -226,6 +226,48 @@ async function send() {
   }
 }
 
+// Bytes -> base64, como o nat_comp espera em "bytes". Em partes: o
+// String.fromCharCode de um arquivo inteiro estoura a pilha.
+async function toBase64(image: Blob): Promise<string> {
+  const bytes = new Uint8Array(await image.arrayBuffer());
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+/**
+ * Imagens: uma por `src` ("PASTA/NOME"). O nat_comp grava PASTA/NOME.png
+ * (ou .jpg, .gif, .webp, pelo formato detectado) e aceita ate 5 MB.
+ * Sem fallback: com o servidor fora, OfflineError. Recusas: ApiError (400
+ * nao e imagem, 409 ja existe, 404 nao existe, 413 grande demais).
+ */
+export const imagem = {
+  /** A imagem, ou null se nao existir. Para mostrar: URL.createObjectURL(blob). */
+  async get(src: string): Promise<Blob | null> {
+    try {
+      const res = await request(
+        "GET",
+        `/api/imagem?src=${encodeURIComponent(src)}`,
+      );
+      return await res.blob();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  },
+
+  /** Grava uma imagem nova (ex.: o File de um <input type="file">). */
+  async create(src: string, image: Blob): Promise<void> {
+    await request("POST", "/api/imagem", { src, bytes: await toBase64(image) });
+  },
+
+  /** Troca a imagem que ja existe. */
+  async update(src: string, image: Blob): Promise<void> {
+    await request("PUT", "/api/imagem", { src, bytes: await toBase64(image) });
+  },
+};
+
 // Desativadas no nat_comp (ver Config, acima).
 // export const configuracao = {
 //   async get(): Promise<Config> {

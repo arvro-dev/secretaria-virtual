@@ -28,9 +28,26 @@ const reply = (status, body) =>
     headers: { "Content-Type": "application/json" },
   });
 
+// /api/imagem simulada: uma imagem por src, guardada em base64.
+const images = new Map();
+function image(init, params) {
+  if ((init.method ?? "GET") === "GET") {
+    const b64 = images.get(params.get("src"));
+    return b64
+      ? new Response(Buffer.from(b64, "base64"), { headers: { "Content-Type": "image/png" } })
+      : reply(404, { err: "Imagem nao encontrada." });
+  }
+  const { src, bytes } = JSON.parse(init.body);
+  if (init.method === "POST" && images.has(src)) return reply(409, { err: "A imagem ja existe." });
+  if (init.method === "PUT" && !images.has(src)) return reply(404, { err: "Imagem nao encontrada." });
+  images.set(src, bytes);
+  return reply(init.method === "POST" ? 201 : 204);
+}
+
 globalThis.fetch = async (url, init = {}) => {
   if (!server.up) throw new TypeError("fetch failed");
   const { pathname, searchParams } = new URL(url);
+  if (pathname === "/api/imagem") return image(init, searchParams);
   assert.equal(pathname, "/api/dados");
 
   if ((init.method ?? "GET") === "GET") {
@@ -68,7 +85,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
 };
 
-const { dados, DuplicateError, OfflineError, sendPending } = await import("../../src/lib/api.ts");
+const { ApiError, dados, DuplicateError, imagem, OfflineError, sendPending } = await import("../../src/lib/api.ts");
 const { pending } = await import("../../src/lib/pending.ts");
 
 const SRC = "TRANSPORTE/CRACHA/LISTA DE ALUNOS";
@@ -165,5 +182,31 @@ describe("envio dos pendentes", () => {
     await dados.removeAll(SRC);
     assert.deepEqual(pending.list(SRC), []);
     assert.equal(server.tables.has(SRC), false);
+  });
+});
+
+describe("imagem", () => {
+  // Maior que um pedaco da conversao para base64 (32 KB), com todos os bytes.
+  const bytes = Uint8Array.from({ length: 70_000 }, (_, i) => i % 256);
+
+  test("create envia em base64 e get devolve os mesmos bytes, ou null", async () => {
+    server.up = true;
+    await imagem.create("FOTOS/ANA", new Blob([bytes]));
+    const blob = await imagem.get("FOTOS/ANA");
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes);
+    assert.equal(await imagem.get("FOTOS/NINGUEM"), null);
+  });
+
+  test("create de imagem que existe e update de imagem que nao existe sao recusados", async () => {
+    await assert.rejects(imagem.create("FOTOS/ANA", new Blob([bytes])), (e) => e instanceof ApiError && e.status === 409);
+    await assert.rejects(imagem.update("FOTOS/NINGUEM", new Blob([bytes])), (e) => e instanceof ApiError && e.status === 404);
+    await imagem.update("FOTOS/ANA", new Blob([bytes.slice(0, 10)]));
+    assert.equal((await imagem.get("FOTOS/ANA")).size, 10);
+  });
+
+  test("com o servidor fora, falha (sem fallback)", async () => {
+    server.up = false;
+    await assert.rejects(imagem.get("FOTOS/ANA"), OfflineError);
+    await assert.rejects(imagem.create("FOTOS/BIA", new Blob([bytes])), OfflineError);
   });
 });
