@@ -47,9 +47,12 @@ namespace
   }
 
   // "PASTA/NOME" (UTF-8) -> <pasta de dados>/PASTA/NOME.csv
+  // relative_path(): "/PASTA/NOME" (ou "C:/PASTA/NOME") tambem fica dentro da
+  // pasta de dados. Sem isso o operador / trocaria a pasta de dados pelo
+  // caminho absoluto, e a tabela seria recusada.
   fs::path table_path(const std::string& src)
   {
-    fs::path path = ServerConfig::get_instance().data_dir() / fs::u8path(src);
+    fs::path path = ServerConfig::get_instance().data_dir() / fs::u8path(src).relative_path();
     path += ".csv";
     return path;
   }

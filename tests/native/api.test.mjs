@@ -57,6 +57,12 @@ describe("/api/dados", () => {
     assert.equal((await getTable()).status, 404);
   });
 
+  test("src com / no inicio e relativo a pasta de dados", async () => {
+    assert.equal((await call("POST", "/api/dados", { src: "/" + SRC, new: { nome: "Davi", mãe: "Rosa" } })).status, 201);
+    assert.deepEqual(await (await getTable()).json(), [{ nome: "Davi", mãe: "Rosa" }]);
+    assert.equal((await call("DELETE", "/api/dados", { src: "/" + SRC, "delete-all": true })).status, 204);
+  });
+
   test("recusa src fora da pasta de dados", async () => {
     const res = await call("GET", "/api/dados?src=../../x");
     assert.equal(res.status, 400);
