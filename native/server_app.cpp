@@ -109,6 +109,10 @@ namespace
   {
     svr.set_logger([](const httplib::Request& req, const httplib::Response& res)
     {
+      // O site chama /api/ping a cada 30 s so para saber se o componente esta
+      // no ar; registrar isso so encheria o log.
+      if (req.path == "/api/ping") return;
+
       std::string line = req.method + " " + req.path;
       if (req.has_param("src")) line += " src=" + req.get_param_value("src");
       line += " -> " + std::to_string(res.status);

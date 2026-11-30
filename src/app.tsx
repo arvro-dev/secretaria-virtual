@@ -1,4 +1,4 @@
-import { Loading } from "solid-js";
+import { Loading, onSettled } from "solid-js";
 
 import { createRouter, eagerPreload } from "@solidjs/router";
 import { fileRoutes } from "@solidjs/router/fs";
@@ -7,7 +7,7 @@ import { pageRoutes } from "virtual:file-routes";
 
 import "./app.css";
 import { DialogHost } from "./components/ui/dialogs/DialogHost";
-import { sendPending } from "./lib/api";
+import { ping } from "./lib/api";
 
 export const appStyle = {
   bgCol1: "bg-slate-800",
@@ -25,11 +25,20 @@ const Router = createRouter({
   preloadLinks: eagerPreload({ all: true }),
 });
 
-// Tenta enviar o que ficou pendente. Sem "await": a tela nao espera o envio,
-// e com o componente nativo fora do ar as linhas so continuam pendentes.
-void sendPending();
-
 export default function App() {
+  onSettled(() => {
+    const check = () => {
+      if (!document.hidden) void ping();
+    };
+    check();
+    const timer = setInterval(check, 30_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  });
+
   return (
     <Router>
       {(props) => (

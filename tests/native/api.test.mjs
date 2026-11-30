@@ -80,11 +80,21 @@ describe("/api/dados", () => {
     assert.match(log, /\[ERRO\] POST \/api\/dados -> 409 \{"err":"Ja existe uma linha igual\."\}/);
   });
 
+  test("nao registra o ping no log.txt (o site chama a cada 30 s)", async () => {
+    // startServer ja chamou /api/ping ate o servidor responder.
+    assert.equal((await fetch(`${server.url}/api/ping`)).status, 200);
+    assert.doesNotMatch(await readFile(server.logFile, "utf8"), /\/api\/ping/);
+  });
+
   test("src com quebra de linha nao cria linha falsa no log", async () => {
     await call("GET", `/api/dados?src=${encodeURIComponent("x\n2000-01-01 00:00:00 [INFO] falso")}`);
     assert.doesNotMatch(await readFile(server.logFile, "utf8"), /^2000-01-01/m);
   });
 });
+
+/*
+Rotas de configuracao desativadas no nat_comp (server_routes.cpp): a pasta
+de dados muda pelo menu da bandeja.
 
 describe("/api/configuracao", () => {
   test("GET devolve a configuracao atual", async () => {
@@ -117,6 +127,7 @@ describe("/api/configuracao", () => {
     assert.equal((await (await call("POST", "/api/configuracao", { data })).json()).data, data);
   });
 });
+*/
 
 describe("CORS", () => {
   const ping = (origin, method = "GET") =>
