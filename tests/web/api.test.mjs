@@ -56,20 +56,20 @@ globalThis.fetch = async (url, init = {}) => {
 
   const body = JSON.parse(init.body);
   const rows = server.tables.get(body.src) ?? [];
-  const hasId = (r) => Number(r.ID) === body.id;
+  const hasId = (r) => Number(r.id) === body.id;
 
   switch (init.method) {
     case "POST": {
-      assert.equal("ID" in body.row, false, "o ID vai fora da linha");
+      assert.equal("id" in body.row, false, "o ID vai fora da linha");
       const status = server.refuse.get(body.row.nome);
       if (status) return reply(status, { err: `Recusado (${status}).` });
-      const id = Math.max(0, ...rows.map((r) => Number(r.ID) || 0)) + 1;
-      server.tables.set(body.src, [...rows, { ID: String(id), ...body.row }]);
+      const id = Math.max(0, ...rows.map((r) => Number(r.id) || 0)) + 1;
+      server.tables.set(body.src, [...rows, { id: String(id), ...body.row }]);
       return reply(201, { id });
     }
     case "PUT": {
       if (!rows.some(hasId)) return reply(404, { err: "Nenhuma linha com esse ID." });
-      server.tables.set(body.src, rows.map((r) => (hasId(r) ? { ID: r.ID, ...body.row } : r)));
+      server.tables.set(body.src, rows.map((r) => (hasId(r) ? { id: r.id, ...body.row } : r)));
       return reply(204);
     }
     case "DELETE": {
@@ -88,7 +88,7 @@ const { ApiError, dados, imagem, OfflineError, sendPending } = await import("../
 const { pending } = await import("../../src/lib/pending.ts");
 
 const SRC = "TRANSPORTE/CRACHA/LISTA DE ALUNOS";
-const ana = { ID: "1", nome: "Ana", sala: "1A" };
+const ana = { id: "1", nome: "Ana", sala: "1A" };
 const bia = { nome: "Bia", sala: "2B" };
 const caio = { nome: "Caio", sala: "3C" };
 
@@ -105,12 +105,12 @@ describe("servidor no ar", () => {
   test("list devolve as linhas com ID; create devolve o ID do servidor", async () => {
     assert.deepEqual(await dados.list(SRC), [ana]);
     assert.deepEqual(await dados.create(SRC, bia), { id: 2, where: "server" });
-    assert.deepEqual(server.tables.get(SRC), [ana, { ID: "2", ...bia }]);
+    assert.deepEqual(server.tables.get(SRC), [ana, { id: "2", ...bia }]);
   });
 
   test("update e remove agem pelo ID; ID na linha e ignorado", async () => {
-    await dados.update(SRC, 1, { ID: "99", ...caio });
-    assert.deepEqual(server.tables.get(SRC), [{ ID: "1", ...caio }]);
+    await dados.update(SRC, 1, { id: "99", ...caio });
+    assert.deepEqual(server.tables.get(SRC), [{ id: "1", ...caio }]);
     await dados.remove(SRC, 1);
     assert.deepEqual(server.tables.get(SRC), []);
     await assert.rejects(dados.remove(SRC, 1), (e) => e instanceof ApiError && e.status === 404);
@@ -123,7 +123,7 @@ describe("servidor fora do ar", () => {
     assert.deepEqual(await dados.create(SRC, bia), { id: 1, where: "pending" });
     assert.deepEqual(await dados.create(SRC, bia), { id: 2, where: "pending" }); // linhas iguais: ok
     assert.deepEqual(JSON.parse(storage.get("secretaria-virtual.pendentes")), {
-      [SRC]: [{ ID: "1", ...bia }, { ID: "2", ...bia }],
+      [SRC]: [{ id: "1", ...bia }, { id: "2", ...bia }],
     });
   });
 
@@ -137,7 +137,7 @@ describe("servidor fora do ar", () => {
   test("pendentes sao editados e apagados a parte, pelo ID provisorio", async () => {
     const id = pending.add(SRC, bia);
     assert.equal(pending.update(SRC, id, caio), true);
-    assert.deepEqual(pending.list(SRC), [{ ID: String(id), ...caio }]);
+    assert.deepEqual(pending.list(SRC), [{ id: String(id), ...caio }]);
     assert.equal(pending.update(SRC, 99, caio), false);
     assert.equal(pending.remove(SRC, id), true);
     assert.equal(storage.has("secretaria-virtual.pendentes"), false);
@@ -162,8 +162,8 @@ describe("envio dos pendentes", () => {
     await dados.list(SRC); // resposta -> status "online" -> envio
     await sendPending();
     assert.ok(pending.isEmpty());
-    assert.deepEqual(server.tables.get(SRC), [ana, { ID: "2", ...bia }]);
-    assert.deepEqual(server.tables.get("OUTRA/TABELA"), [{ ID: "1", ...caio }]);
+    assert.deepEqual(server.tables.get(SRC), [ana, { id: "2", ...bia }]);
+    assert.deepEqual(server.tables.get("OUTRA/TABELA"), [{ id: "1", ...caio }]);
   });
 
   test("linha recusada (400) continua pendente, com o erro, e nao e reenviada", async () => {
@@ -171,7 +171,7 @@ describe("envio dos pendentes", () => {
     const id = pending.add(SRC, bia);
     pending.add(SRC, caio);
     await sendPending();
-    assert.deepEqual(pending.list(SRC), [{ ID: String(id), ...bia }]);
+    assert.deepEqual(pending.list(SRC), [{ id: String(id), ...bia }]);
     assert.deepEqual(pending.errors(), [{ src: SRC, id, message: "Recusado (400)." }]);
 
     server.refuse.delete("Bia");

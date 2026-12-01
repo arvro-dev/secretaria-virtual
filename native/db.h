@@ -33,7 +33,7 @@ const char* db_status_message(DbStatus st);
 // "Banco de dados" de arquivos .csv. Cada tabela e um arquivo dentro de
 // ServerConfig::data_dir(); caminho fora dela -> InvalidName.
 //
-// A primeira coluna e sempre o ID (cabecalho "ID"). O ID de uma linha nova e
+// A primeira coluna e sempre o ID (cabecalho "id"). O ID de uma linha nova e
 // o maior ID numerico da tabela + 1 (IDs vazios ou nao numericos nao contam).
 // O arquivo pode ter sido editado no Excel e nada e conferido: pode haver
 // IDs repetidos, e update_val/delete_val agem em todas as linhas com o ID.
@@ -43,7 +43,7 @@ const char* db_status_message(DbStatus st);
 class DB
 {
 public:
-  static constexpr const char* ID_COLUMN = "ID";
+  static constexpr const char* ID_COLUMN = "id";
 
   // Le a tabela inteira.
   static DbStatus read(const fs::path& path, CsvTable& out);
@@ -52,7 +52,7 @@ public:
   static DbStatus remove(const fs::path& path);
 
   // Acrescenta a linha e devolve o ID dela. Tabela inexistente e criada com
-  // a coluna ID e as colunas da linha.
+  // a coluna id e as colunas da linha.
   static DbStatus insert_val(const fs::path& path, const Row& row, long long& id);
 
   // Troca o conteudo de todas as linhas com o ID (o ID continua o mesmo).

@@ -1,7 +1,7 @@
 // Linhas inseridas com o componente nativo fora do ar. Ficam no localStorage
 // do navegador (sobrevivem ao recarregar a pagina) ate serem enviadas:
 //
-//   { "TRANSPORTE/CRACHA/LISTA DE ALUNOS": [{ "ID": "1", "nome": "João Marcos", ... }, ...] }
+//   { "TRANSPORTE/CRACHA/LISTA DE ALUNOS": [{ "id": "1", "nome": "João Marcos", ... }, ...] }
 //
 // O ID de um pendente e provisorio: um contador do navegador (1, 2, 3...),
 // que nunca se repete e nao tem relacao com o ID do servidor. Por isso os
@@ -23,7 +23,7 @@ const KEY = "secretaria-virtual.pendentes";
 const COUNTER_KEY = "secretaria-virtual.pendentes.id";
 
 /** Nome da coluna do ID, sempre a primeira. */
-export const ID = "ID";
+export const ID = "id";
 
 function load(): Pending {
   if (typeof localStorage === "undefined") return {}; // pre-renderizacao no build

@@ -27,16 +27,16 @@ function call(method, path, body) {
 const getTable = () => call("GET", `/api/dados?src=${encodeURIComponent(SRC)}`);
 
 describe("/api/dados", () => {
-  const ana = { ID: "1", nome: "Ana", mãe: "Maria" };
-  const bia = { ID: "7", nome: "Bia", mãe: "Joana" };
-  const bia2 = { ID: "7", nome: "Bia 2", mãe: "Joana" }; // ID repetido (editado no Excel)
-  const semId = { ID: "x", nome: "Sem", mãe: "Id" }; // ID nao numerico: nao conta
+  const ana = { id: "1", nome: "Ana", mãe: "Maria" };
+  const bia = { id: "7", nome: "Bia", mãe: "Joana" };
+  const bia2 = { id: "7", nome: "Bia 2", mãe: "Joana" }; // ID repetido (editado no Excel)
+  const semId = { id: "x", nome: "Sem", mãe: "Id" }; // ID nao numerico: nao conta
 
   before(async () => {
     await mkdir(join(server.dataDir, "TRANSPORTE ESCOLAR"));
     await writeFile(
       join(server.dataDir, `${SRC}.csv`),
-      "\uFEFFID;nome;mãe\r\n1;Ana;Maria\r\n7;Bia;Joana\r\n7;Bia 2;Joana\r\nx;Sem;Id\r\n",
+      "\uFEFFid;nome;mãe\r\n1;Ana;Maria\r\n7;Bia;Joana\r\n7;Bia 2;Joana\r\nx;Sem;Id\r\n",
     );
   });
 
@@ -56,12 +56,12 @@ describe("/api/dados", () => {
       assert.equal(res.status, 201);
       assert.deepEqual(await res.json(), { id: expected });
     }
-    assert.deepEqual(await (await getRows(9)).json(), [{ ID: "9", nome: "Caio", mãe: "Rosa" }]);
+    assert.deepEqual(await (await getRows(9)).json(), [{ id: "9", nome: "Caio", mãe: "Rosa" }]);
   });
 
   test("PUT troca todas as linhas do ID; coluna que falta fica vazia", async () => {
     assert.equal((await call("PUT", "/api/dados", { src: SRC, id: 7, row: { nome: "Beatriz" } })).status, 204);
-    const blank = { ID: "7", nome: "Beatriz", mãe: "" };
+    const blank = { id: "7", nome: "Beatriz", mãe: "" };
     assert.deepEqual(await (await getRows(7)).json(), [blank, blank]);
 
     assert.equal((await call("PUT", "/api/dados", { src: SRC, id: 99, row: { nome: "X" } })).status, 404);
@@ -81,7 +81,7 @@ describe("/api/dados", () => {
   test("POST em tabela nova a cria com ID na primeira coluna", async () => {
     const res = await call("POST", "/api/dados", { src: "/" + SRC, row: { nome: "Davi", mãe: "Rosa" } }); // "/" no inicio
     assert.deepEqual(await res.json(), { id: 1 });
-    assert.equal(await readFile(join(server.dataDir, `${SRC}.csv`), "utf8"), "\uFEFFID;nome;mãe\r\n1;Davi;Rosa\r\n");
+    assert.equal(await readFile(join(server.dataDir, `${SRC}.csv`), "utf8"), "\uFEFFid;nome;mãe\r\n1;Davi;Rosa\r\n");
   });
 
   test("recusa src fora da pasta de dados", async () => {

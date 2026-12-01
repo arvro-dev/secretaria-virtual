@@ -127,7 +127,7 @@ async function insertRow(src: string, row: Row): Promise<number> {
 
 /**
  * Tabelas: `src` e "PASTA/NOME" (o componente grava <dados>/PASTA/NOME.csv).
- * A primeira coluna e o ID; as linhas chegam com ele ("ID": "7") e o servidor
+ * A primeira coluna e o ID; as linhas chegam com ele ("id": "7") e o servidor
  * da o ID das novas. Editar e apagar agem em todas as linhas com o ID.
  *
  * Com o servidor fora, so a insercao continua (vira pendente); o resto lanca
