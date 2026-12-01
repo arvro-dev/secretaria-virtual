@@ -2,14 +2,17 @@ import { createStore } from "solid-js";
 
 import { type Row, dados } from "~/lib/api";
 import {
+  ID,
   type Pending,
   type PendingError,
   pending,
-  sameRow,
   subscribe,
 } from "~/lib/pending";
 
 // Fora de qualquer componente: uma única instância para o app todo.
+//
+// Linhas do servidor e linhas pendentes ficam separadas: o ID de um pendente é
+// provisório e pode coincidir com um ID do servidor.
 
 // Última tabela recebida do servidor, por src ("PASTA/NOME"). Só em memória.
 const [tables, setTables] = createStore<Record<string, Row[]>>({});
@@ -34,20 +37,22 @@ if (typeof window !== "undefined") {
   window.addEventListener("storage", syncPending);
 }
 
+const hasId = (row: Row, id: number) => row[ID] === String(id);
+
 // Aplica na cópia local o que o servidor gravou (ele não devolve a tabela).
-function changeTable(src: string, change: (rows: Row[]) => void) {
+function changeTable(src: string, change: (rows: Row[]) => Row[]) {
   setTables((draft) => {
-    change((draft[src] ??= []));
+    draft[src] = change(draft[src] ?? []);
   });
 }
 
 const view = {
-  /** Linhas da tabela: as do servidor e, depois, as pendentes. */
+  /** Linhas do servidor (a última tabela recebida). */
   rows(src: string): Row[] {
-    return [...(tables[src] ?? []), ...(state.pending[src] ?? [])];
+    return tables[src] ?? [];
   },
 
-  /** Só as linhas pendentes da tabela. */
+  /** Linhas pendentes, com ID provisório. */
   pending(src: string): Row[] {
     return state.pending[src] ?? [];
   },
@@ -58,8 +63,7 @@ const view = {
   },
 };
 
-// Erros: OfflineError (servidor fora, quando a linha não está pendente),
-// ApiError (recusa do servidor) e DuplicateError (linha pendente repetida).
+// Erros: OfflineError (servidor fora) e ApiError (recusa do servidor).
 const actions = {
   /** Busca a tabela no servidor. Fora do ar, fica a última recebida. */
   async load(src: string) {
@@ -71,25 +75,23 @@ const actions = {
     }
   },
 
+  /** Insere; fora do ar, a linha fica pendente. */
   async insert(src: string, row: Row) {
-    if ((await dados.create(src, row)) === "server")
-      changeTable(src, (rows) => rows.push(row));
+    const { id, where } = await dados.create(src, row);
+    if (where === "server")
+      changeTable(src, (rows) => [...rows, { ...row, [ID]: String(id) }]);
   },
 
-  async update(src: string, oldRow: Row, newRow: Row) {
-    if ((await dados.update(src, oldRow, newRow)) === "server")
-      changeTable(src, (rows) => {
-        const i = rows.findIndex((r) => sameRow(r, oldRow));
-        if (i >= 0) rows[i] = newRow;
-      });
+  async update(src: string, id: number, row: Row) {
+    await dados.update(src, id, row);
+    changeTable(src, (rows) =>
+      rows.map((r) => (hasId(r, id) ? { ...row, [ID]: r[ID] } : r)),
+    );
   },
 
-  async remove(src: string, row: Row) {
-    if ((await dados.remove(src, row)) === "server")
-      changeTable(src, (rows) => {
-        const i = rows.findIndex((r) => sameRow(r, row));
-        if (i >= 0) rows.splice(i, 1);
-      });
+  async remove(src: string, id: number) {
+    await dados.remove(src, id);
+    changeTable(src, (rows) => rows.filter((r) => !hasId(r, id)));
   },
 
   async removeAll(src: string) {
@@ -97,6 +99,16 @@ const actions = {
     setTables((draft) => {
       delete draft[src];
     });
+  },
+
+  /** Edita uma linha pendente (pelo ID provisório). */
+  updatePending(src: string, id: number, row: Row) {
+    pending.update(src, id, row);
+  },
+
+  /** Apaga uma linha pendente (pelo ID provisório). */
+  removePending(src: string, id: number) {
+    pending.remove(src, id);
   },
 };
 

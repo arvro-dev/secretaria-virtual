@@ -1,30 +1,29 @@
 // Linhas inseridas com o componente nativo fora do ar. Ficam no localStorage
 // do navegador (sobrevivem ao recarregar a pagina) ate serem enviadas:
 //
-//   { "TRANSPORTE/CRACHA/LISTA DE ALUNOS": [{ "nome": "João Marcos", ... }, ...] }
+//   { "TRANSPORTE/CRACHA/LISTA DE ALUNOS": [{ "ID": "1", "nome": "João Marcos", ... }, ...] }
+//
+// O ID de um pendente e provisorio: um contador do navegador (1, 2, 3...),
+// que nunca se repete e nao tem relacao com o ID do servidor. Por isso os
+// pendentes ficam sempre a parte das linhas do servidor. Ao enviar, o
+// servidor da o ID de verdade.
 //
 // Toda funcao le e grava o localStorage na hora, sem copia em memoria: assim
-// varias abas abertas enxergam sempre a mesma lista.
-//
-// So guarda: quem envia ao servidor e o api.ts (sendPending).
+// varias abas abertas enxergam sempre a mesma lista. So guarda: quem envia ao
+// servidor e o api.ts (sendPending).
 
 export type Row = Record<string, string>;
 
 export type Pending = Record<string, Row[]>;
 
 /** Linha que o servidor recusou (400) ao ser enviada; continua pendente. */
-export type PendingError = { src: string; row: Row; message: string };
+export type PendingError = { src: string; id: number; message: string };
 
 const KEY = "secretaria-virtual.pendentes";
+const COUNTER_KEY = "secretaria-virtual.pendentes.id";
 
-/** Mesma comparacao do nat_comp: mesmas colunas, ignorando espacos nas pontas. */
-export function sameRow(a: Row, b: Row): boolean {
-  const keys = Object.keys(a);
-  return (
-    keys.length === Object.keys(b).length &&
-    keys.every((k) => k in b && a[k].trim() === b[k].trim())
-  );
-}
+/** Nome da coluna do ID, sempre a primeira. */
+export const ID = "ID";
 
 function load(): Pending {
   if (typeof localStorage === "undefined") return {}; // pre-renderizacao no build
@@ -44,6 +43,16 @@ function save(pending: Pending) {
   notify();
 }
 
+// Proximo ID provisorio. O contador fica no localStorage e so cresce.
+function nextId(): number {
+  const id = (Number(localStorage.getItem(COUNTER_KEY)) || 0) + 1;
+  localStorage.setItem(COUNTER_KEY, String(id));
+  return id;
+}
+
+const indexOf = (rows: Row[], id: number) =>
+  rows.findIndex((r) => r[ID] === String(id));
+
 // Avisos de mudanca (para o store atualizar a tela).
 const listeners = new Set<() => void>();
 function notify() {
@@ -56,8 +65,8 @@ export function subscribe(fn: () => void): () => void {
 
 // Recusas do servidor, so em memoria: ao recarregar a pagina, tenta de novo.
 let errors: PendingError[] = [];
-function dropError(src: string, row: Row) {
-  errors = errors.filter((e) => !(e.src === src && sameRow(e.row, row)));
+function dropError(src: string, id: number) {
+  errors = errors.filter((e) => !(e.src === src && e.id === id));
 }
 
 export const pending = {
@@ -73,55 +82,49 @@ export const pending = {
     return Object.keys(load()).length === 0;
   },
 
-  has(src: string, row: Row): boolean {
-    return pending.list(src).some((r) => sameRow(r, row));
-  },
-
   errors(): PendingError[] {
     return errors;
   },
 
-  hasError(src: string, row: Row): boolean {
-    return errors.some((e) => e.src === src && sameRow(e.row, row));
+  hasError(src: string, id: number): boolean {
+    return errors.some((e) => e.src === src && e.id === id);
   },
 
   /** Registra a recusa do servidor; a linha continua pendente. */
-  setError(src: string, row: Row, message: string) {
-    errors = [...errors, { src, row, message }];
+  setError(src: string, id: number, message: string) {
+    errors = [...errors, { src, id, message }];
     notify();
   },
 
-  /** Acrescenta a linha. false se ja existe uma igual. */
-  add(src: string, row: Row): boolean {
+  /** Acrescenta a linha (sem o ID) e devolve o ID provisorio dela. */
+  add(src: string, row: Row): number {
+    const id = nextId();
     const all = load();
-    const rows = (all[src] ??= []);
-    if (rows.some((r) => sameRow(r, row))) return false;
-    rows.push(row);
+    (all[src] ??= []).push({ [ID]: String(id), ...withoutId(row) });
     save(all);
-    return true;
+    return id;
   },
 
-  /** Troca old por row. false se old nao esta pendente ou row ja existe. */
-  update(src: string, old: Row, row: Row): boolean {
+  /** Troca o conteudo da linha. false se o ID nao esta pendente. */
+  update(src: string, id: number, row: Row): boolean {
     const all = load();
     const rows = all[src] ?? [];
-    const i = rows.findIndex((r) => sameRow(r, old));
+    const i = indexOf(rows, id);
     if (i < 0) return false;
-    if (!sameRow(old, row) && rows.some((r) => sameRow(r, row))) return false;
-    rows[i] = row;
-    dropError(src, old);
+    rows[i] = { [ID]: String(id), ...withoutId(row) };
+    dropError(src, id);
     save(all);
     return true;
   },
 
-  /** Apaga a linha. false se nao esta pendente. */
-  remove(src: string, row: Row): boolean {
+  /** Apaga a linha. false se o ID nao esta pendente. */
+  remove(src: string, id: number): boolean {
     const all = load();
     const rows = all[src] ?? [];
-    const i = rows.findIndex((r) => sameRow(r, row));
+    const i = indexOf(rows, id);
     if (i < 0) return false;
     rows.splice(i, 1);
-    dropError(src, row);
+    dropError(src, id);
     save(all);
     return true;
   },
@@ -134,3 +137,9 @@ export const pending = {
     save(all);
   },
 };
+
+/** A linha sem a coluna ID (o servidor recebe o ID fora da linha). */
+export function withoutId(row: Row): Row {
+  const { [ID]: _, ...rest } = row;
+  return rest;
+}
