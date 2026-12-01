@@ -17,12 +17,10 @@ enum class DbStatus
 {
   Ok,
   InvalidName,      // caminho da tabela fora da pasta de dados
-  InvalidColumns,   // coluna vazia/repetida, ou linha sem todas as colunas
+  InvalidColumns,   // coluna vazia ou repetida
   UnknownColumn,    // coluna que nao existe no cabecalho do .csv
   NotFound,         // tabela nao existe
-  AlreadyExists,    // create() em tabela que ja existe
-  RowNotFound,      // linha nao existe (ou foi alterada por outro programa)
-  DuplicateRow,     // ja existe uma linha igual
+  RowNotFound,      // nenhuma linha com o ID
   Formula,          // texto que o Excel executaria como formula (=, +, -, @)
   Locked,           // arquivo em uso (ex.: aberto no Excel) ou sem permissao
   IoError,          // outra falha de disco
@@ -35,27 +33,34 @@ const char* db_status_message(DbStatus st);
 // "Banco de dados" de arquivos .csv. Cada tabela e um arquivo dentro de
 // ServerConfig::data_dir(); caminho fora dela -> InvalidName.
 //
-// Nao ha chave: a linha inteira identifica a si mesma. Toda linha precisa
-// trazer todas as colunas do cabecalho, e a comparacao ignora espacos nas
-// pontas das celulas. A tabela nao aceita duas linhas iguais.
+// A primeira coluna e sempre o ID (cabecalho "ID"). O ID de uma linha nova e
+// o maior ID numerico da tabela + 1 (IDs vazios ou nao numericos nao contam).
+// O arquivo pode ter sido editado no Excel e nada e conferido: pode haver
+// IDs repetidos, e update_val/delete_val agem em todas as linhas com o ID.
+// Linhas iguais sao permitidas.
+//
+// Nas linhas recebidas (Row) vao so as outras colunas; a que faltar fica vazia.
 class DB
 {
 public:
+  static constexpr const char* ID_COLUMN = "ID";
+
   // Le a tabela inteira.
   static DbStatus read(const fs::path& path, CsvTable& out);
-
-  // Cria a tabela so com o cabecalho.
-  static DbStatus create(const fs::path& path, const std::vector<std::string>& columns);
 
   // Apaga o arquivo da tabela.
   static DbStatus remove(const fs::path& path);
 
-  // Acrescenta a linha. Tabela inexistente e criada com as colunas da linha.
-  static DbStatus insert_val(const fs::path& path, const Row& row);
+  // Acrescenta a linha e devolve o ID dela. Tabela inexistente e criada com
+  // a coluna ID e as colunas da linha.
+  static DbStatus insert_val(const fs::path& path, const Row& row, long long& id);
 
-  // Troca old_row por new_row.
-  static DbStatus update_val(const fs::path& path, const Row& old_row, const Row& new_row);
+  // Troca o conteudo de todas as linhas com o ID (o ID continua o mesmo).
+  static DbStatus update_val(const fs::path& path, long long id, const Row& row);
 
-  // Apaga a linha.
-  static DbStatus delete_val(const fs::path& path, const Row& row);
+  // Apaga todas as linhas com o ID.
+  static DbStatus delete_val(const fs::path& path, long long id);
+
+  // ID da linha (primeira coluna); false se vazio ou nao numerico.
+  static bool row_id(const CsvRow& row, long long& id);
 };

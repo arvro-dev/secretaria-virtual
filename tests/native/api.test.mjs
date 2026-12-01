@@ -27,40 +27,61 @@ function call(method, path, body) {
 const getTable = () => call("GET", `/api/dados?src=${encodeURIComponent(SRC)}`);
 
 describe("/api/dados", () => {
+  const ana = { ID: "1", nome: "Ana", mãe: "Maria" };
+  const bia = { ID: "7", nome: "Bia", mãe: "Joana" };
+  const bia2 = { ID: "7", nome: "Bia 2", mãe: "Joana" }; // ID repetido (editado no Excel)
+  const semId = { ID: "x", nome: "Sem", mãe: "Id" }; // ID nao numerico: nao conta
+
   before(async () => {
     await mkdir(join(server.dataDir, "TRANSPORTE ESCOLAR"));
-    await writeFile(join(server.dataDir, `${SRC}.csv`), "﻿nome;mãe\r\nAna;Maria\r\n");
+    await writeFile(
+      join(server.dataDir, `${SRC}.csv`),
+      "\uFEFFID;nome;mãe\r\n1;Ana;Maria\r\n7;Bia;Joana\r\n7;Bia 2;Joana\r\nx;Sem;Id\r\n",
+    );
   });
 
-  test("GET devolve a tabela em JSON", async () => {
-    const res = await getTable();
-    assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), [{ nome: "Ana", mãe: "Maria" }]);
+  const getRows = (id) =>
+    call("GET", `/api/dados?src=${encodeURIComponent(SRC)}` + (id === undefined ? "" : `&id=${id}`));
+
+  test("GET devolve a tabela, ou so as linhas de um ID", async () => {
+    assert.deepEqual(await (await getTable()).json(), [ana, bia, bia2, semId]);
+    assert.deepEqual(await (await getRows(7)).json(), [bia, bia2]);
+    assert.equal((await getRows(99)).status, 404);
+    assert.equal((await getRows("abc")).status, 400);
   });
 
-  test("POST insere e recusa linha igual (espacos nas pontas nao contam)", async () => {
-    assert.equal((await call("POST", "/api/dados", { src: SRC, new: { nome: "Bia", mãe: "Joana" } })).status, 201);
-    assert.equal((await call("POST", "/api/dados", { src: SRC, new: { mãe: " Joana ", nome: "Bia" } })).status, 409);
+  test("POST devolve o ID (maior + 1) e aceita linhas iguais", async () => {
+    for (const expected of [8, 9]) {
+      const res = await call("POST", "/api/dados", { src: SRC, row: { nome: "Caio", mãe: "Rosa" } });
+      assert.equal(res.status, 201);
+      assert.deepEqual(await res.json(), { id: expected });
+    }
+    assert.deepEqual(await (await getRows(9)).json(), [{ ID: "9", nome: "Caio", mãe: "Rosa" }]);
   });
 
-  test("PUT troca a linha e recusa linha antiga que nao existe mais", async () => {
-    const old = { nome: "Ana", mãe: "Maria" };
-    assert.equal((await call("PUT", "/api/dados", { src: SRC, old, new: { nome: "Ana Maria", mãe: "Maria" } })).status, 204);
-    assert.equal((await call("PUT", "/api/dados", { src: SRC, old, new: { nome: "X", mãe: "Y" } })).status, 404);
+  test("PUT troca todas as linhas do ID; coluna que falta fica vazia", async () => {
+    assert.equal((await call("PUT", "/api/dados", { src: SRC, id: 7, row: { nome: "Beatriz" } })).status, 204);
+    const blank = { ID: "7", nome: "Beatriz", mãe: "" };
+    assert.deepEqual(await (await getRows(7)).json(), [blank, blank]);
+
+    assert.equal((await call("PUT", "/api/dados", { src: SRC, id: 99, row: { nome: "X" } })).status, 404);
+    assert.equal((await call("PUT", "/api/dados", { src: SRC, id: 1, row: { pai: "X" } })).status, 400);
+    assert.equal((await call("PUT", "/api/dados", { src: SRC, id: "1", row: { nome: "X" } })).status, 400);
   });
 
-  test("DELETE apaga a linha e, com delete-all, a tabela inteira", async () => {
-    assert.equal((await call("DELETE", "/api/dados", { src: SRC, old: { nome: "Bia", mãe: "Joana" } })).status, 204);
-    assert.deepEqual(await (await getTable()).json(), [{ nome: "Ana Maria", mãe: "Maria" }]);
+  test("DELETE apaga todas as linhas do ID e, com delete-all, a tabela", async () => {
+    assert.equal((await call("DELETE", "/api/dados", { src: SRC, id: 7 })).status, 204);
+    assert.equal((await getRows(7)).status, 404);
+    assert.equal((await call("DELETE", "/api/dados", { src: SRC, id: 7 })).status, 404);
 
     assert.equal((await call("DELETE", "/api/dados", { src: SRC, "delete-all": true })).status, 204);
     assert.equal((await getTable()).status, 404);
   });
 
-  test("src com / no inicio e relativo a pasta de dados", async () => {
-    assert.equal((await call("POST", "/api/dados", { src: "/" + SRC, new: { nome: "Davi", mãe: "Rosa" } })).status, 201);
-    assert.deepEqual(await (await getTable()).json(), [{ nome: "Davi", mãe: "Rosa" }]);
-    assert.equal((await call("DELETE", "/api/dados", { src: "/" + SRC, "delete-all": true })).status, 204);
+  test("POST em tabela nova a cria com ID na primeira coluna", async () => {
+    const res = await call("POST", "/api/dados", { src: "/" + SRC, row: { nome: "Davi", mãe: "Rosa" } }); // "/" no inicio
+    assert.deepEqual(await res.json(), { id: 1 });
+    assert.equal(await readFile(join(server.dataDir, `${SRC}.csv`), "utf8"), "\uFEFFID;nome;mãe\r\n1;Davi;Rosa\r\n");
   });
 
   test("recusa src fora da pasta de dados", async () => {
@@ -70,14 +91,14 @@ describe("/api/dados", () => {
   });
 
   test("recusa formulas do Excel nos valores", async () => {
-    const res = await call("POST", "/api/dados", { src: SRC, new: { nome: '=HYPERLINK("http://x")', mãe: "Joana" } });
+    const res = await call("POST", "/api/dados", { src: SRC, row: { nome: '=HYPERLINK("http://x")', mãe: "Joana" } });
     assert.equal(res.status, 400);
   });
 
   test("registra as respostas no log.txt, com a descricao do erro", async () => {
     const log = await readFile(server.logFile, "utf8");
     assert.match(log, /\[INFO\] POST \/api\/dados -> 201/);
-    assert.match(log, /\[ERRO\] POST \/api\/dados -> 409 \{"err":"Ja existe uma linha igual\."\}/);
+    assert.match(log, /\[ERRO\] DELETE \/api\/dados -> 404 \{"err":"Nenhuma linha com esse ID\."\}/);
   });
 
   test("nao registra o ping no log.txt (o site chama a cada 30 s)", async () => {

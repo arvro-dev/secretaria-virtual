@@ -42,8 +42,6 @@ namespace
       case DbStatus::Formula:        status = 400; break;
       case DbStatus::NotFound:
       case DbStatus::RowNotFound:    status = 404; break;
-      case DbStatus::AlreadyExists:
-      case DbStatus::DuplicateRow:   status = 409; break;
       case DbStatus::Locked:         status = 423; break;
       default:                       break;
     }
@@ -89,9 +87,10 @@ namespace
     return true;
   }
 
-  // body[key] = {"coluna": "valor", ...} -> Row. Em erro, ja responde 400.
-  bool parse_row(const json::Document& body, const char* key, httplib::Response& res, Row& row)
+  // body["row"] = {"coluna": "valor", ...} -> Row (sem o ID). Em erro, ja responde 400.
+  bool parse_row(const json::Document& body, httplib::Response& res, Row& row)
   {
+    const char* key = "row";
     const auto it = body.FindMember(key);
     bool ok = it != body.MemberEnd() && it->value.IsObject();
 
@@ -103,6 +102,16 @@ namespace
       }
 
     if (!ok) send_error(res, 400, std::string("\"") + key + "\" deve ser um objeto com valores de texto.");
+    return ok;
+  }
+
+  // body["id"] = numero inteiro. Em erro, ja responde 400.
+  bool parse_id(const json::Document& body, httplib::Response& res, long long& id)
+  {
+    const auto it = body.FindMember("id");
+    const bool ok = it != body.MemberEnd() && it->value.IsInt64();
+    if (ok) id = it->value.GetInt64();
+    else send_error(res, 400, "\"id\" deve ser um numero inteiro.");
     return ok;
   }
 
@@ -119,54 +128,68 @@ namespace
   // Dados
   // --------------------------------------------------------------------------
 
-  // GET /api/dados?src=PASTA/NOME
+  // GET /api/dados?src=PASTA/NOME          -> todas as linhas
+  // GET /api/dados?src=PASTA/NOME&id=7     -> as linhas com o ID 7 (404 se nenhuma)
   void get_data(const httplib::Request& req, httplib::Response& res)
   {
     const std::string src = req.get_param_value("src");
-    if (src.empty())
-    {
-      send_error(res, 400, "Informe \"src\".");
-      return;
-    }
+    if (src.empty()) return send_error(res, 400, "Informe \"src\".");
 
     CsvTable table;
     const DbStatus st = DB::read(table_path(src), table);
     if (st != DbStatus::Ok) return send_db_error(res, st);
 
+    if (req.has_param("id"))
+    {
+      long long id = 0;
+      if (!DB::row_id({req.get_param_value("id")}, id))
+        return send_error(res, 400, "\"id\" deve ser um numero inteiro.");
+
+      std::vector<CsvRow> rows;
+      for (CsvRow& r : table.rows)
+      {
+        long long n = 0;
+        if (DB::row_id(r, n) && n == id) rows.push_back(std::move(r));
+      }
+      if (rows.empty()) return send_db_error(res, DbStatus::RowNotFound);
+      table.rows = std::move(rows);
+    }
+
     res.set_content(csv_to_json(table), "application/json");
   }
 
-  // POST /api/dados  {"src": "...", "new": {...}}
+  // POST /api/dados  {"src": "...", "row": {...}}               -> 201 {"id": 8}
   void create_data(const httplib::Request& req, httplib::Response& res)
   {
     json::Document body;
     fs::path path;
-    Row new_row;
-    if (!parse_body(req, res, body, path) || !parse_row(body, "new", res, new_row)) return;
+    Row row;
+    if (!parse_body(req, res, body, path) || !parse_row(body, res, row)) return;
 
-    const DbStatus st = DB::insert_val(path, new_row);
+    long long id = 0;
+    const DbStatus st = DB::insert_val(path, row, id);
     if (st != DbStatus::Ok) return send_db_error(res, st);
 
     res.status = 201;
+    res.set_content("{\"id\":" + std::to_string(id) + "}", "application/json");
   }
 
-  // PUT /api/dados  {"src": "...", "old": {...}, "new": {...}}
+  // PUT /api/dados  {"src": "...", "id": 7, "row": {...}}       -> 204
   void update_data(const httplib::Request& req, httplib::Response& res)
   {
     json::Document body;
     fs::path path;
-    Row old_row, new_row;
-    if (!parse_body(req, res, body, path) ||
-        !parse_row(body, "old", res, old_row) ||
-        !parse_row(body, "new", res, new_row)) return;
+    long long id = 0;
+    Row row;
+    if (!parse_body(req, res, body, path) || !parse_id(body, res, id) || !parse_row(body, res, row)) return;
 
-    const DbStatus st = DB::update_val(path, old_row, new_row);
+    const DbStatus st = DB::update_val(path, id, row);
     if (st != DbStatus::Ok) return send_db_error(res, st);
 
     res.status = 204;
   }
 
-  // DELETE /api/dados  {"src": "...", "old": {...}}      apaga a linha
+  // DELETE /api/dados  {"src": "...", "id": 7}            apaga as linhas com o ID
   //                    {"src": "...", "delete-all": true}  apaga a tabela inteira
   void delete_data(const httplib::Request& req, httplib::Response& res)
   {
@@ -182,9 +205,9 @@ namespace
       st = DB::remove(path);
     else
     {
-      Row old_row;
-      if (!parse_row(body, "old", res, old_row)) return;
-      st = DB::delete_val(path, old_row);
+      long long id = 0;
+      if (!parse_id(body, res, id)) return;
+      st = DB::delete_val(path, id);
     }
     if (st != DbStatus::Ok) return send_db_error(res, st);
 

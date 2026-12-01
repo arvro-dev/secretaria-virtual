@@ -3,6 +3,8 @@
 #include "utils.h"
 
 #include <algorithm>
+#include <cerrno>
+#include <cstdlib>
 #include <string_view>
 
 namespace
@@ -22,19 +24,6 @@ namespace
     return DbStatus::IoError;
   }
 
-  // Nomes de colunas: ao menos um, nao vazios e sem repeticao.
-  bool are_valid_names(const std::vector<std::string>& names)
-  {
-    if (names.empty()) return false;
-    for (size_t i = 0; i < names.size(); ++i)
-    {
-      if (names[i].empty()) return false;
-      for (size_t j = i + 1; j < names.size(); ++j)
-        if (names[i] == names[j]) return false;
-    }
-    return true;
-  }
-
   // Texto que o Excel trataria como formula ao abrir o .csv: comeca, depois de
   // espacos, com = + - @ ou com tab/CR. Formulas podem rodar comandos ou mandar
   // dados para fora, entao nunca sao gravadas.
@@ -44,53 +33,32 @@ namespace
     return i != std::string_view::npos && std::string_view("=+-@\t\r").find(text[i]) != std::string_view::npos;
   }
 
-  bool has_formula(const Row& row)
+  // Colunas da linha: nomes nao vazios, sem repeticao e sem formula.
+  DbStatus check_row(const Row& row)
   {
-    for (const Field& f : row)
-      if (is_formula(f.first) || is_formula(f.second)) return true;
-    return false;
-  }
-
-  std::vector<std::string> names_of(const Row& row)
-  {
-    std::vector<std::string> names;
-    for (const Field& f : row) names.push_back(f.first);
-    return names;
-  }
-
-  // Poe a linha na ordem do cabecalho. Exige todas as colunas.
-  DbStatus to_csv_row(const CsvRow& header, const Row& row, CsvRow& out)
-  {
-    if (!are_valid_names(names_of(row)) || row.size() != header.size())
-      return DbStatus::InvalidColumns;
-
-    out.assign(header.size(), "");
-    for (const Field& f : row)
+    for (size_t i = 0; i < row.size(); ++i)
     {
-      const auto it = std::find(header.begin(), header.end(), f.first);
-      if (it == header.end()) return DbStatus::UnknownColumn;
-      out[it - header.begin()] = f.second;
+      if (row[i].first.empty()) return DbStatus::InvalidColumns;
+      for (size_t j = i + 1; j < row.size(); ++j)
+        if (row[i].first == row[j].first) return DbStatus::InvalidColumns;
+      if (is_formula(row[i].first) || is_formula(row[i].second)) return DbStatus::Formula;
     }
     return DbStatus::Ok;
   }
 
-  std::string_view trim(std::string_view s)
+  // Poe os valores da linha nas colunas do cabecalho, a partir da segunda (a
+  // primeira e o ID). Coluna que faltar fica vazia; a que nao existir, erro.
+  DbStatus to_csv_row(const CsvRow& header, const Row& row, const std::string& id, CsvRow& out)
   {
-    const size_t first = s.find_first_not_of(" \t");
-    if (first == std::string_view::npos) return {};
-    return s.substr(first, s.find_last_not_of(" \t") - first + 1);
-  }
-
-  bool same_row(const CsvRow& a, const CsvRow& b)
-  {
-    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
-      [](const std::string& x, const std::string& y) { return trim(x) == trim(y); });
-  }
-
-  std::vector<CsvRow>::iterator find_row(CsvTable& table, const CsvRow& row)
-  {
-    return std::find_if(table.rows.begin(), table.rows.end(),
-      [&](const CsvRow& r) { return same_row(r, row); });
+    out.assign(header.size(), "");
+    for (const Field& f : row)
+    {
+      const auto it = std::find(header.begin() + 1, header.end(), f.first);
+      if (it == header.end()) return DbStatus::UnknownColumn;
+      out[it - header.begin()] = f.second;
+    }
+    out[0] = id;
+    return DbStatus::Ok;
   }
 
   // Abre a tabela travada e le o conteudo.
@@ -104,10 +72,16 @@ namespace
     return from_csv(file.read(table));
   }
 
-  // Registra no log a operacao que deu certo.
-  DbStatus logged(DbStatus st, const char* operation, const fs::path& path)
+  bool has_id(const CsvRow& row, long long id)
   {
-    if (st == DbStatus::Ok) log_info(std::string(operation) + ": " + quoted(path));
+    long long row_id = 0;
+    return DB::row_id(row, row_id) && row_id == id;
+  }
+
+  // Registra no log a operacao que deu certo.
+  DbStatus logged(DbStatus st, const std::string& operation, const fs::path& path)
+  {
+    if (st == DbStatus::Ok) log_info(operation + ": " + quoted(path));
     return st;
   }
 }  // namespace
@@ -119,12 +93,10 @@ const char* db_status_message(DbStatus st)
   {
     case DbStatus::Ok:             return "Operacao concluida.";
     case DbStatus::InvalidName:    return "Nome de tabela invalido.";
-    case DbStatus::InvalidColumns: return "Colunas invalidas: vazias, repetidas ou ausentes.";
+    case DbStatus::InvalidColumns: return "Colunas invalidas: vazias ou repetidas.";
     case DbStatus::UnknownColumn:  return "A tabela nao possui uma das colunas informadas.";
     case DbStatus::NotFound:       return "Tabela nao encontrada.";
-    case DbStatus::AlreadyExists:  return "A tabela ja existe.";
-    case DbStatus::RowNotFound:    return "Linha nao encontrada. Ela pode ter sido alterada por outro programa.";
-    case DbStatus::DuplicateRow:   return "Ja existe uma linha igual.";
+    case DbStatus::RowNotFound:    return "Nenhuma linha com esse ID.";
     case DbStatus::Formula:        return "Valores e colunas nao podem comecar com =, +, - ou @ (seriam formulas no Excel).";
     case DbStatus::Locked:         return "Arquivo em uso por outro programa (ex.: Excel) ou sem permissao.";
     case DbStatus::IoError:        return "Falha ao acessar o disco.";
@@ -133,28 +105,20 @@ const char* db_status_message(DbStatus st)
   return "Erro desconhecido.";
 }
 
+bool DB::row_id(const CsvRow& row, long long& id)
+{
+  if (row.empty() || row[0].empty()) return false;
+  const char* begin = row[0].c_str();
+  char* end = nullptr;
+  errno = 0;
+  id = std::strtoll(begin, &end, 10);
+  return errno == 0 && end != begin && *end == '\0';
+}
+
 DbStatus DB::read(const fs::path& path, CsvTable& out)
 {
   CsvFile file;
   return open_table(path, OpenMode::Existing, file, out);
-}
-
-DbStatus DB::create(const fs::path& path, const std::vector<std::string>& columns)
-{
-  if (!is_inside_data_dir(path)) return DbStatus::InvalidName;
-  if (!are_valid_names(columns)) return DbStatus::InvalidColumns;
-  if (std::any_of(columns.begin(), columns.end(), is_formula)) return DbStatus::Formula;
-
-  CsvFile file;
-  DbStatus st = from_csv(file.open(path, OpenMode::CreateIfMissing, LOCK_TIMEOUT_MS));
-  if (st != DbStatus::Ok) return st;
-  if (!file.created()) return DbStatus::AlreadyExists;
-
-  CsvTable table;
-  table.header = columns;
-  st = from_csv(file.write(table));
-  if (st != DbStatus::Ok) file.remove();   // nao deixa arquivo vazio para tras
-  return logged(st, "Tabela criada", path);
 }
 
 DbStatus DB::remove(const fs::path& path)
@@ -168,70 +132,84 @@ DbStatus DB::remove(const fs::path& path)
   return logged(from_csv(file.remove()), "Tabela apagada", path);
 }
 
-DbStatus DB::insert_val(const fs::path& path, const Row& row)
+DbStatus DB::insert_val(const fs::path& path, const Row& row, long long& id)
 {
-  // Validado antes de abrir: tabela nova nunca fica criada por coluna invalida.
-  if (!are_valid_names(names_of(row))) return DbStatus::InvalidColumns;
-  if (has_formula(row)) return DbStatus::Formula;
+  // Conferido antes de abrir: tabela nova nunca fica criada por coluna invalida.
+  DbStatus st = check_row(row);
+  if (st != DbStatus::Ok) return st;
 
   CsvFile file;
   CsvTable table;
-  DbStatus st = open_table(path, OpenMode::CreateIfMissing, file, table);
+  st = open_table(path, OpenMode::CreateIfMissing, file, table);
   if (st != DbStatus::Ok) return st;
 
-  if (table.header.empty()) table.header = names_of(row);   // tabela nova
+  if (table.header.empty())   // tabela nova: ID e as colunas da linha
+  {
+    table.header.push_back(ID_COLUMN);
+    for (const Field& f : row)
+      if (f.first != ID_COLUMN) table.header.push_back(f.first);
+  }
+
+  id = 0;
+  for (const CsvRow& r : table.rows)
+  {
+    long long n = 0;
+    if (row_id(r, n)) id = std::max(id, n);
+  }
+  ++id;
 
   CsvRow csv_row;
-  st = to_csv_row(table.header, row, csv_row);
-  if (st != DbStatus::Ok) return st;
-  if (find_row(table, csv_row) != table.rows.end()) return DbStatus::DuplicateRow;
+  st = to_csv_row(table.header, row, std::to_string(id), csv_row);
+  if (st != DbStatus::Ok)
+  {
+    if (file.created()) file.remove();   // nao deixa arquivo vazio
+    return st;
+  }
 
   table.rows.push_back(std::move(csv_row));
   st = from_csv(file.write(table));
-  if (st != DbStatus::Ok && file.created()) file.remove();   // nao deixa arquivo vazio
-  return logged(st, "Linha inserida", path);
+  if (st != DbStatus::Ok && file.created()) file.remove();
+  return logged(st, "Linha " + std::to_string(id) + " inserida", path);
 }
 
-DbStatus DB::update_val(const fs::path& path, const Row& old_row, const Row& new_row)
+DbStatus DB::update_val(const fs::path& path, long long id, const Row& row)
 {
-  if (has_formula(new_row)) return DbStatus::Formula;   // old_row so localiza a linha
+  DbStatus st = check_row(row);
+  if (st != DbStatus::Ok) return st;
 
   CsvFile file;
   CsvTable table;
-  DbStatus st = open_table(path, OpenMode::Existing, file, table);
-  if (st != DbStatus::Ok) return st;
-
-  CsvRow old_csv, new_csv;
-  st = to_csv_row(table.header, old_row, old_csv);
-  if (st != DbStatus::Ok) return st;
-  st = to_csv_row(table.header, new_row, new_csv);
-  if (st != DbStatus::Ok) return st;
-
-  const auto it = find_row(table, old_csv);
-  if (it == table.rows.end()) return DbStatus::RowNotFound;
-
-  // Trocar a linha por ela mesma nao e duplicata.
-  if (!same_row(old_csv, new_csv) && find_row(table, new_csv) != table.rows.end())
-    return DbStatus::DuplicateRow;
-
-  *it = std::move(new_csv);
-  return logged(from_csv(file.write(table)), "Linha alterada", path);
-}
-
-DbStatus DB::delete_val(const fs::path& path, const Row& row)
-{
-  CsvFile file;
-  CsvTable table;
-  DbStatus st = open_table(path, OpenMode::Existing, file, table);
+  st = open_table(path, OpenMode::Existing, file, table);
   if (st != DbStatus::Ok) return st;
 
   CsvRow csv_row;
-  st = to_csv_row(table.header, row, csv_row);
+  st = to_csv_row(table.header, row, std::to_string(id), csv_row);
   if (st != DbStatus::Ok) return st;
 
-  const auto it = find_row(table, csv_row);
-  if (it == table.rows.end()) return DbStatus::RowNotFound;
+  bool found = false;
+  for (CsvRow& r : table.rows)
+    if (has_id(r, id))
+    {
+      csv_row[0] = r[0];   // mantem o ID como estava escrito
+      r = csv_row;
+      found = true;
+    }
+  if (!found) return DbStatus::RowNotFound;
 
-  table.rows.erase(it);
-  return logged(from_csv(file.write(table)), "Linha apagada", path);
+  return logged(from_csv(file.write(table)), "Linha " + std::to_string(id) + " alterada", path);
+}
+
+DbStatus DB::delete_val(const fs::path& path, long long id)
+{
+  CsvFile file;
+  CsvTable table;
+  DbStatus st = open_table(path, OpenMode::Existing, file, table);
+  if (st != DbStatus::Ok) return st;
+
+  const auto end = std::remove_if(table.rows.begin(), table.rows.end(),
+                                  [&](const CsvRow& r) { return has_id(r, id); });
+  if (end == table.rows.end()) return DbStatus::RowNotFound;
+  table.rows.erase(end, table.rows.end());
+
+  return logged(from_csv(file.write(table)), "Linha " + std::to_string(id) + " apagada", path);
 }
