@@ -6,6 +6,7 @@ build
 .netlify
 .vinxi
 .env
+.claude
 app.config.timestamp_*.js
 
 # Environment
