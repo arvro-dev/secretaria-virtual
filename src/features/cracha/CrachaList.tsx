@@ -2,12 +2,14 @@ import Button from "~/components/ui/Button";
 import { SelectableList } from "~/components/ui/SelectableList";
 
 type CrachaListProps = {
-  crachasInfo: CrachaInfo[];
+  list: CrachaListInfo[];
   class?: string;
-  onSelectionChange?: (ids: string[]) => void;
+  selected: string[];
+  onSelectionChange: (ids: string[]) => void;
+  onEdit: (id: string) => void;
 };
 
-export type CrachaInfo = {
+export type CrachaListInfo = {
   id: string;
   nome: string;
   sala: string;
@@ -22,10 +24,12 @@ export function CrachaList(props: CrachaListProps) {
   return (
     <SelectableList
       class={props.class}
-      items={props.crachasInfo}
+      items={props.list}
       columns={columns}
-      actions={() => (
-        <Button class="px-4" size="sm" onClick={() => console.log("ok")}>
+      selected={props.selected}
+      onSelectionChange={props.onSelectionChange}
+      actions={(item) => (
+        <Button class="px-4" size="sm" onClick={() => props.onEdit(item.id)}>
           Editar
         </Button>
       )}

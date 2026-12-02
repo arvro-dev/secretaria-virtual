@@ -1,12 +1,13 @@
 // Cliente da API do componente nativo (nat_comp), que roda no PC do usuario.
 // O site e estatico: a porta do componente fica no localStorage do navegador.
 //
-// Com o componente fora do ar, inserir numa tabela deixa a linha pendente
-// (pending.ts); editar e apagar falham (OfflineError).
-// Toda resposta do servidor atualiza o status para "online", e isso dispara
-// o envio dos pendentes (setStatus).
-import { pending } from "./pending.ts";
+// Com o componente fora do ar, as alteracoes nas tabelas vao para uma fila
+// (pending.ts). Toda resposta do servidor atualiza o status para "online", e
+// isso dispara o envio da fila (setStatus).
+import { createSignal } from "solid-js";
+
 import { ID_KEY, type Row, withoutId } from "./db.ts";
+import { type Op, queue } from "./pending.ts";
 
 export { ID_KEY as ID, type Row, withoutId };
 
@@ -55,29 +56,19 @@ export class OfflineError extends Error {
 /** Se o componente nativo respondeu a ultima chamada. */
 export type Status = "online" | "offline";
 
-// Avisos de mudanca de status (para o store atualizar a tela). Toda chamada
-// informa o status; o App tambem faz um ping ao abrir e a cada 30 s.
-const statusListeners = new Set<(status: Status) => void>();
-let lastStatus: Status | undefined;
+// Status do componente nativo, pela ultima resposta (signal: a tela atualiza
+// sozinha). "unknown" ate a primeira. Toda chamada informa o status; o App
+// tambem faz um ping ao abrir e a cada 30 s.
+const [status, setStatusSignal] = createSignal<Status | "unknown">("unknown");
+export const nativeStatus = status;
 
-/**
- * Avisa fn a cada resposta. Se ja houve alguma, fn recebe o ultimo status na
- * hora: quem se inscreve depois (ex.: um store carregado junto com a pagina)
- * nao perde a resposta do primeiro ping.
- */
-export function onStatus(fn: (status: Status) => void): () => void {
-  statusListeners.add(fn);
-  if (lastStatus) fn(lastStatus);
-  return () => statusListeners.delete(fn);
-}
 function setStatus(status: Status) {
-  lastStatus = status;
-  for (const fn of statusListeners) fn(status);
+  setStatusSignal(status);
 
   // Respondeu: envia os pendentes, sem esperar (quem chamou nao depende
   // disso). Durante o envio, as respostas dele caem aqui de novo, mas
   // sendPending devolve o envio em andamento.
-  if (status === "online" && !pending.isEmpty()) void sendPending();
+  if (status === "online" && !queue.isEmpty()) void sendPending();
 }
 
 async function request(
@@ -116,10 +107,8 @@ export async function ping(): Promise<boolean> {
   }
 }
 
-/** Onde a linha nova ficou: no servidor ou na lista de pendentes. */
-export type Where = "server" | "pending";
-
-// POST direto, sem fallback: usado tambem pelo envio dos pendentes.
+// Chamadas diretas ao servidor, sem fila: usadas pelas funcoes abaixo e pelo
+// envio da fila.
 async function insertRow(table: string, row: Row): Promise<number> {
   const res = await request("POST", "/api/dados", {
     table,
@@ -127,17 +116,47 @@ async function insertRow(table: string, row: Row): Promise<number> {
   });
   return (await res.json()).id;
 }
+function sendOp(o: Op): Promise<unknown> {
+  if (o.op === "insert") return insertRow(o.table, o.row);
+  if (o.op === "update")
+    return request("PUT", "/api/dados", {
+      table: o.table,
+      id: o.id,
+      row: withoutId(o.row),
+    });
+  return request("DELETE", "/api/dados", { table: o.table, id: o.id });
+}
+
+// Tenta no servidor; fora do ar (ou com a fila ainda por enviar, para manter
+// a ordem), a operacao vai para a fila. Devolve true se foi direto.
+async function direct(
+  call: () => Promise<unknown>,
+  enqueue: () => void,
+): Promise<boolean> {
+  if (queue.isEmpty()) {
+    try {
+      await call();
+      return true;
+    } catch (e) {
+      if (!(e instanceof OfflineError)) throw e;
+    }
+  }
+  enqueue();
+  return false;
+}
 
 /**
- * Tabelas: `table` e o nome da tabela, "PASTA/NOME" (o componente grava <dados>/PASTA/NOME.csv).
- * A primeira coluna e o ID; as linhas chegam com ele ("id": "7") e o servidor
- * da o ID das novas. Editar e apagar agem em todas as linhas com o ID.
+ * Tabelas: `table` e o nome da tabela, "PASTA/NOME" (o componente grava
+ * <dados>/PASTA/NOME.csv). A primeira coluna e o ID; as linhas chegam com ele
+ * ("id": "7") e o servidor da o ID das novas. Editar e apagar agem em todas as
+ * linhas com o ID.
  *
- * Com o servidor fora, so a insercao continua (vira pendente); o resto lanca
- * OfflineError. Linhas pendentes sao editadas e apagadas pelo pending.ts.
+ * Com o servidor fora do ar, inserir, editar e apagar nao falham: vao para a
+ * fila (pending.ts) e sao enviados quando ele voltar. Quem usa nao precisa
+ * saber: o store mostra as linhas com a fila aplicada.
  */
 export const dados = {
-  /** Linhas do servidor, ou null se ele estiver fora. Nao inclui pendentes. */
+  /** Linhas do servidor, ou null se ele estiver fora. Nao inclui a fila. */
   async list(table: string): Promise<Row[] | null> {
     let res: Response;
     try {
@@ -152,44 +171,57 @@ export const dados = {
     return res.json();
   },
 
-  /** Insere a linha. Fora do ar, fica pendente: o ID devolvido e provisorio. */
-  async create(table: string, row: Row): Promise<{ id: number; where: Where }> {
+  /** Nomes das tabelas da pasta ("PASTA" -> ["NOME", ...]), ou null se ele estiver fora. */
+  async tables(folder: string): Promise<string[] | null> {
     try {
-      return { id: await insertRow(table, row), where: "server" };
+      const res = await request(
+        "GET",
+        `/api/dados/list?table=${encodeURIComponent(folder)}`,
+      );
+      return res.json();
     } catch (e) {
-      if (!(e instanceof OfflineError)) throw e;
-      return { id: pending.add(table, row), where: "pending" };
+      if (e instanceof OfflineError) return null;
+      throw e;
     }
   },
 
-  /** Troca o conteudo de todas as linhas com o ID. */
-  async update(table: string, id: number, row: Row): Promise<void> {
-    await request("PUT", "/api/dados", { table, id, row: withoutId(row) });
+  /** Insere e devolve o ID (negativo e provisorio, se ficou na fila). */
+  async create(table: string, row: Row): Promise<number> {
+    let id = 0;
+    await direct(
+      async () => (id = await insertRow(table, row)),
+      () => (id = queue.insert(table, row)),
+    );
+    return id;
   },
 
-  /** Apaga todas as linhas com o ID. */
-  async remove(table: string, id: number): Promise<void> {
-    await request("DELETE", "/api/dados", { table, id });
+  /** Troca o conteudo de todas as linhas com o ID. true se foi direto. */
+  update(table: string, id: number, row: Row): Promise<boolean> {
+    return direct(
+      () => sendOp({ op: "update", table, id, row }),
+      () => queue.update(table, id, row),
+    );
   },
 
-  /** Apaga a tabela no servidor e as linhas pendentes dela. */
-  async removeAll(table: string): Promise<void> {
-    await request("DELETE", "/api/dados", { table, "delete-all": true });
-    pending.clear(table);
+  /** Apaga todas as linhas com o ID. true se foi direto. */
+  remove(table: string, id: number): Promise<boolean> {
+    return direct(
+      () => sendOp({ op: "remove", table, id }),
+      () => queue.remove(table, id),
+    );
   },
 };
 
 let sending: Promise<void> | null = null;
 
 /**
- * Envia as linhas pendentes ao servidor, uma por vez (a ordem nao importa).
- *   - 201: sai da lista (o servidor deu o ID de verdade);
- *   - 400 (recusada): continua na lista e o envio segue para a proxima;
+ * Envia a fila ao servidor, em ordem, uma operacao por vez.
+ *   - deu certo, ou 400/404 (nunca vai dar certo): sai da fila;
  *   - servidor fora, 423, 500...: para e tenta na proxima chance.
  * Se ja houver um envio em andamento, devolve o mesmo.
  */
 export function sendPending(): Promise<void> {
-  // Limpa so depois de atribuir: com a lista vazia o envio termina na hora,
+  // Limpa so depois de atribuir: com a fila vazia o envio termina na hora,
   // e um finally dentro dele rodaria antes da atribuicao, deixando "sending"
   // preso numa promessa ja resolvida.
   sending ??= send().finally(() => {
@@ -199,16 +231,14 @@ export function sendPending(): Promise<void> {
 }
 
 async function send() {
-  for (const [table, rows] of Object.entries(pending.all())) {
-    for (const row of rows) {
-      try {
-        await insertRow(table, row);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 400) continue;
+  for (let o = queue.all()[0]; o; o = queue.all()[0]) {
+    try {
+      await sendOp(o);
+    } catch (e) {
+      if (!(e instanceof ApiError && (e.status === 400 || e.status === 404)))
         return;
-      }
-      pending.remove(table, Number(row[ID_KEY]));
     }
+    queue.shift();
   }
 }
 
@@ -251,6 +281,21 @@ export const imagem = {
   /** Troca a imagem que ja existe. */
   async update(src: string, image: Blob): Promise<void> {
     await request("PUT", "/api/imagem", { src, bytes: await toBase64(image) });
+  },
+
+  /** Grava a imagem, trocando a que existir. */
+  async save(src: string, image: Blob): Promise<void> {
+    try {
+      await imagem.update(src, image);
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      await imagem.create(src, image);
+    }
+  },
+
+  /** Endereco da imagem, para usar direto num <img src>. */
+  url(src: string): string {
+    return `http://127.0.0.1:${getPort()}/api/imagem?src=${encodeURIComponent(src)}`;
   },
 };
 

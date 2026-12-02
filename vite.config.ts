@@ -23,7 +23,7 @@ export default defineConfig({
     prerender: {
       crawlLinks: true,
       failOnError: true,
-      routes: ["/", "/404.html"]
+      routes: ["/", "/404.html", "/crachas/imprimir"]
     },
     hooks: {
       // O crawler do Nitro nao enxerga o href de um <a> que vem depois do

@@ -1,6 +1,6 @@
 import { Loading, onSettled } from "solid-js";
 
-import { createRouter, eagerPreload } from "@solidjs/router";
+import { createRouter, intentPreload } from "@solidjs/router";
 import { fileRoutes } from "@solidjs/router/fs";
 
 import { pageRoutes } from "virtual:file-routes";
@@ -18,11 +18,11 @@ export const appStyle = {
 };
 
 // Cada pagina e um arquivo .js separado, baixado so quando aberta. O
-// eagerPreload baixa o das paginas linkadas assim que o navegador fica
-// ocioso, para o clique trocar de pagina sem esperar o download.
+// intentPreload baixa o de uma pagina quando o mouse para sobre o link dela
+// (ou ele recebe foco/toque), para o clique trocar de pagina sem esperar.
 const Router = createRouter({
   routes: fileRoutes(pageRoutes),
-  preloadLinks: eagerPreload({ all: true }),
+  preloadLinks: intentPreload(),
 });
 
 export default function App() {

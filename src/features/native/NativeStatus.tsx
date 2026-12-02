@@ -1,7 +1,6 @@
 import DnsIcon from "~/assets/dns.svg";
 import { showMessage } from "~/components/ui/dialogs/MessageDialog";
-import { getPort, ping } from "~/lib/api";
-import { useNativeStatus } from "~/stores/native";
+import { getPort, nativeStatus, ping } from "~/lib/api";
 
 const labels = {
   online: "Componente nativo conectado",
@@ -27,7 +26,7 @@ const offlineText =
 // Ícone de status do componente nativo (verde: conectado; vermelho: sem
 // conexão). Clicando, confere na hora e mostra uma mensagem.
 export function NativeStatus() {
-  const status = useNativeStatus();
+  const status = nativeStatus;
 
   const open = async () => {
     if (await ping()) showMessage(labels.online, onlineText());

@@ -60,7 +60,7 @@ export function PaperPage(props: PaperPageProps) {
   };
 
   return (
-    <div class="bg-white" style={{ width: getWidth(), height: getHeight() }}>
+    <div class="break-after-page bg-white" style={{ width: getWidth(), height: getHeight() }}>
       {props.children}
     </div>
   );

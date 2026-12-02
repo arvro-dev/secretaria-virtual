@@ -1,4 +1,4 @@
-// Testes do cliente da API (src/lib/api.ts) e da lista de pendentes
+// Testes do cliente da API (src/lib/api.ts) e da fila de alteracoes
 // (src/lib/pending.ts). O Node roda os .ts apagando os tipos; fetch e
 // localStorage sao simulados.
 
@@ -85,114 +85,110 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 const { ApiError, dados, imagem, OfflineError, sendPending } = await import("../../src/lib/api.ts");
-const { pending } = await import("../../src/lib/pending.ts");
+const { applyQueue, queue } = await import("../../src/lib/pending.ts");
 
 const SRC = "TRANSPORTE/CRACHA/LISTA DE ALUNOS";
 const ana = { id: "1", nome: "Ana", sala: "1A" };
 const bia = { nome: "Bia", sala: "2B" };
 const caio = { nome: "Caio", sala: "3C" };
+const fila = () => JSON.parse(storage.get("secretaria-virtual.fila") ?? "[]");
 
 beforeEach(async () => {
   await sendPending(); // termina envio de um teste anterior
   storage.clear();
-  pending.clear(SRC);
   server.up = true;
   server.tables = new Map([[SRC, [ana]]]);
   server.refuse.clear();
 });
 
 describe("servidor no ar", () => {
-  test("list devolve as linhas com ID; create devolve o ID do servidor", async () => {
+  test("vai direto: create devolve o ID do servidor; update e remove agem pelo ID", async () => {
     assert.deepEqual(await dados.list(SRC), [ana]);
-    assert.deepEqual(await dados.create(SRC, bia), { id: 2, where: "server" });
-    assert.deepEqual(server.tables.get(SRC), [ana, { id: "2", ...bia }]);
+    assert.equal(await dados.create(SRC, bia), 2);
+    assert.equal(await dados.update(SRC, 1, { id: "99", ...caio }), true); // id na linha e ignorado
+    assert.equal(await dados.remove(SRC, 2), true);
+    assert.deepEqual(server.tables.get(SRC), [{ id: "1", ...caio }]);
+    assert.ok(queue.isEmpty());
   });
 
-  test("update e remove agem pelo ID; ID na linha e ignorado", async () => {
-    await dados.update(SRC, 1, { id: "99", ...caio });
-    assert.deepEqual(server.tables.get(SRC), [{ id: "1", ...caio }]);
-    await dados.remove(SRC, 1);
-    assert.deepEqual(server.tables.get(SRC), []);
-    await assert.rejects(dados.remove(SRC, 1), (e) => e instanceof ApiError && e.status === 404);
+  test("recusa do servidor (404) continua sendo erro", async () => {
+    await assert.rejects(dados.remove(SRC, 99), (e) => e instanceof ApiError && e.status === 404);
   });
 });
 
 describe("servidor fora do ar", () => {
-  test("create guarda no localStorage, no formato tabela -> linhas, com ID provisorio", async () => {
+  test("nada falha: tudo vai para a fila, com ID provisorio negativo", async () => {
     server.up = false;
-    assert.deepEqual(await dados.create(SRC, bia), { id: 1, where: "pending" });
-    assert.deepEqual(await dados.create(SRC, bia), { id: 2, where: "pending" }); // linhas iguais: ok
-    assert.deepEqual(JSON.parse(storage.get("secretaria-virtual.pendentes")), {
-      [SRC]: [{ id: "1", ...bia }, { id: "2", ...bia }],
-    });
+    assert.equal(await dados.create(SRC, bia), -1);
+    assert.equal(await dados.update(SRC, 1, caio), false);
+    assert.equal(await dados.remove(SRC, 1), false);
+    assert.equal(await dados.create(SRC, bia), -2); // linhas iguais: ok
+    assert.deepEqual(fila(), [
+      { op: "insert", table: SRC, id: -1, row: bia },
+      { op: "update", table: SRC, id: 1, row: caio },
+      { op: "remove", table: SRC, id: 1 },
+      { op: "insert", table: SRC, id: -2, row: bia },
+    ]);
   });
 
-  test("ID provisorio e um contador: nao se repete depois de apagar", async () => {
-    assert.equal(pending.add(SRC, bia), 1);
-    assert.equal(pending.add(SRC, caio), 2);
-    assert.equal(pending.remove(SRC, 2), true);
-    assert.equal(pending.add(SRC, caio), 3);
-  });
-
-  test("pendentes sao editados e apagados a parte, pelo ID provisorio", async () => {
-    const id = pending.add(SRC, bia);
-    assert.equal(pending.update(SRC, id, caio), true);
-    assert.deepEqual(pending.list(SRC), [{ id: String(id), ...caio }]);
-    assert.equal(pending.update(SRC, 99, caio), false);
-    assert.equal(pending.remove(SRC, id), true);
-    assert.equal(storage.has("secretaria-virtual.pendentes"), false);
-  });
-
-  test("list devolve null; update, remove e removeAll falham", async () => {
+  test("editar ou apagar linha provisoria muda a propria insercao", async () => {
     server.up = false;
-    assert.equal(await dados.list(SRC), null);
-    await assert.rejects(dados.update(SRC, 1, caio), OfflineError);
-    await assert.rejects(dados.remove(SRC, 1), OfflineError);
-    await assert.rejects(dados.removeAll(SRC), OfflineError);
+    const id = await dados.create(SRC, bia);
+    await dados.update(SRC, id, caio);
+    assert.deepEqual(fila(), [{ op: "insert", table: SRC, id, row: caio }]);
+    await dados.remove(SRC, id);
+    assert.ok(queue.isEmpty());
+    assert.equal(await dados.create(SRC, bia), -2, "o contador nao se repete");
+  });
+
+  test("applyQueue mostra as linhas do servidor com a fila aplicada", () => {
+    const ops = [
+      { op: "insert", table: SRC, id: -1, row: bia },
+      { op: "update", table: SRC, id: 1, row: caio },
+      { op: "insert", table: "OUTRA", id: -2, row: caio },
+    ];
+    assert.deepEqual(applyQueue(ops, SRC, [ana]), [{ id: "1", ...caio }, { id: "-1", ...bia }]);
+    assert.deepEqual(applyQueue([...ops, { op: "remove", table: SRC, id: 1 }], SRC, [ana]), [{ id: "-1", ...bia }]);
   });
 });
 
-describe("envio dos pendentes", () => {
-  test("uma resposta do servidor envia os pendentes, sem o ID provisorio", async () => {
+describe("envio da fila", () => {
+  test("uma resposta do servidor envia a fila, em ordem", async () => {
     server.up = false;
     await dados.create(SRC, bia);
+    await dados.update(SRC, 1, caio);
     await dados.create("OUTRA/TABELA", caio);
 
     server.up = true;
     await dados.list(SRC); // resposta -> status "online" -> envio
     await sendPending();
-    assert.ok(pending.isEmpty());
-    assert.deepEqual(server.tables.get(SRC), [ana, { id: "2", ...bia }]);
+    assert.ok(queue.isEmpty());
+    assert.deepEqual(server.tables.get(SRC), [{ id: "1", ...caio }, { id: "2", ...bia }]);
     assert.deepEqual(server.tables.get("OUTRA/TABELA"), [{ id: "1", ...caio }]);
   });
 
-  test("linha recusada (400) continua pendente e o envio segue para as outras", async () => {
-    server.refuse.set("Bia", 400);
-    const id = pending.add(SRC, bia);
-    pending.add(SRC, caio);
-    await sendPending();
-    assert.deepEqual(pending.list(SRC), [{ id: String(id), ...bia }]);
-    assert.deepEqual(server.tables.get(SRC), [ana, { id: "2", ...caio }]);
+  test("com a fila por enviar, novas alteracoes tambem entram nela (para manter a ordem)", async () => {
+    server.refuse.set("Bia", 423); // arquivo em uso: a fila nao anda
+    server.up = false;
+    await dados.create(SRC, bia);
+    server.up = true;
+    assert.equal(await dados.update(SRC, 1, caio), false);
+    assert.equal(fila().length, 2);
   });
 
-  test("servidor fora ou arquivo em uso (423) para o envio e mantem tudo", async () => {
-    pending.add(SRC, bia);
+  test("400/404 saem da fila; servidor fora ou 423 param o envio", async () => {
     server.up = false;
-    await sendPending();
-    assert.equal(pending.list(SRC).length, 1);
+    await dados.remove(SRC, 99); // nao existe no servidor: 404
+    await dados.create(SRC, bia);
+    server.refuse.set("Bia", 423);
 
     server.up = true;
-    server.refuse.set("Bia", 423);
     await sendPending();
-    assert.equal(pending.list(SRC).length, 1);
-  });
+    assert.deepEqual(fila(), [{ op: "insert", table: SRC, id: -1, row: bia }]);
 
-  test("apagar a tabela no servidor apaga tambem os pendentes dela", async () => {
-    server.refuse.set("Bia", 423);
-    pending.add(SRC, bia);
-    await dados.removeAll(SRC);
-    assert.deepEqual(pending.list(SRC), []);
-    assert.equal(server.tables.has(SRC), false);
+    server.refuse.delete("Bia");
+    await sendPending();
+    assert.ok(queue.isEmpty());
   });
 });
 

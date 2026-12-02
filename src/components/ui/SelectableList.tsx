@@ -1,4 +1,4 @@
-import { For, createMemo, createSignal } from "solid-js";
+import { For, createMemo } from "solid-js";
 
 import type { JSX } from "@solidjs/web";
 
@@ -10,29 +10,28 @@ type SelectableListProps<T extends { id: string }> = {
   items: T[];
   columns: SelectableListColumns<T>;
   class?: string;
-  actions?: () => JSX.Element;
+  /** Ids marcados (quem usa a lista guarda a selecao). */
+  selected: string[];
+  onSelectionChange: (ids: string[]) => void;
+  /** Botoes de cada linha (aparecem ao passar o mouse). */
+  actions?: (item: T) => JSX.Element;
 };
 
 export function SelectableList<T extends { id: string }>(
   props: SelectableListProps<T>,
 ) {
-  const [selected, setSelected] = createSignal(new Set<string>());
+  const selected = () => new Set(props.selected);
 
-  const all = () =>
-    props.items.length > 0 && selected().size === props.items.length;
+  const all = () => props.items.length > 0 && selected().size === props.items.length;
 
-  const toggle = (id: string) => {
-    const next = new Set(selected());
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelected(next);
-  };
-
-  const toggleAll = () => {
-    setSelected(
-      all() ? new Set<string>() : new Set(props.items.map((i) => i.id)),
+  const toggle = (id: string) =>
+    props.onSelectionChange(
+      selected().has(id)
+        ? props.selected.filter((s) => s !== id)
+        : [...props.selected, id],
     );
-  };
+
+  const toggleAll = () => props.onSelectionChange(all() ? [] : props.items.map((i) => i.id));
 
   const keys = () => Object.keys(props.columns) as (keyof T & string)[];
 
@@ -55,7 +54,7 @@ export function SelectableList<T extends { id: string }>(
   return (
     <ul
       class={twMerge(
-        "divide-y divide-gray-200 overflow-y-auto rounded-lg border border-gray-200 bg-white",
+        "divide-y divide-gray-200 overflow-y-auto border border-gray-200 bg-white",
         props.class,
       )}
     >
@@ -86,7 +85,7 @@ export function SelectableList<T extends { id: string }>(
 
       <For each={props.items}>
         {(item) => (
-          <li>
+          <li class="border-gray-200 last:border-b">
             <label
               class={twMerge(
                 "group flex cursor-pointer items-center gap-3 px-3 py-1 text-sm text-gray-900 hover:bg-blue-100",
@@ -111,7 +110,7 @@ export function SelectableList<T extends { id: string }>(
               </For>
 
               <div class="invisible group-hover:visible">
-                {props.actions?.()}
+                {props.actions?.(item)}
               </div>
             </label>
           </li>

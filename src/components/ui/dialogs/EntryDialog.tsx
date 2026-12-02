@@ -1,51 +1,37 @@
-import { For, Show, createSignal, createStore, snapshot } from "solid-js";
+import { createSignal, createUniqueId } from "solid-js";
 
 import type { JSX } from "@solidjs/web";
 
 import Button from "~/components/ui/Button";
-import { Input } from "~/components/ui/controls/Input";
-import { Field } from "~/components/ui/forms/Field";
 import { type DialogProps, dialogs } from "~/stores/dialogs";
 
 import { showError } from "./ErrorDialog";
 import { Modal } from "./Modal";
 
-export type EntryField = {
-  name: string;
-  label: string;
-  value?: string;
-  type?: "text" | "number";
-  placeholder?: string;
-  /** Texto de ajuda embaixo do campo. */
-  hint?: string;
-};
-
-export type EntryValues = Record<string, string>;
-
-type EntryDialogProps = DialogProps & {
+type EntryDialogProps = {
   title: string;
-  fields: EntryField[];
-  submitLabel?: string;
-  /**
-   * Recebe os valores digitados. Se der certo, o diálogo fecha; se lançar
-   * erro, ele aparece num ErrorDialog por cima e o formulário continua aberto.
-   */
-  onSubmit: (values: EntryValues) => void | Promise<void>;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  /** Se der certo, o dialogo fecha; se lancar erro, ele aparece por cima e o dialogo fica aberto. */
+  onConfirm: () => void | Promise<void>;
+  /** Fecha o dialogo (Cancelar, Esc ou depois de confirmar). */
+  onClose: () => void;
+  /** O conteudo (o formulario). */
+  children?: JSX.Element;
 };
 
-// Formulário com os campos pedidos e os botões "Cancelar" e salvar.
+// Dialogo com conteudo de fora e os botoes Cancelar/Confirmar sempre visiveis
+// embaixo. Enter num campo tambem confirma.
 export function EntryDialog(props: EntryDialogProps) {
-  const [values, setValues] = createStore<EntryValues>((draft) => {
-    for (const f of props.fields) draft[f.name] = f.value ?? "";
-  }, {});
+  const formId = createUniqueId();
   const [busy, setBusy] = createSignal(false);
 
-  const submit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = async (e) => {
+  const confirm: JSX.EventHandler<HTMLFormElement, SubmitEvent> = async (e) => {
     e.preventDefault();
     if (busy()) return;
     setBusy(true);
     try {
-      await props.onSubmit(snapshot(values));
+      await props.onConfirm();
       props.onClose();
     } catch (error) {
       showError(error);
@@ -55,47 +41,52 @@ export function EntryDialog(props: EntryDialogProps) {
   };
 
   return (
-    <Modal title={props.title} onClose={props.onClose}>
-      <form class="flex flex-col gap-4" onSubmit={submit} novalidate>
-        <For each={props.fields}>
-          {(field) => (
-            <Field label={field.label}>
-              <Input
-                type={field.type ?? "text"}
-                placeholder={field.placeholder}
-                value={values[field.name]}
-                onInput={(e) => {
-                  const { value } = e.currentTarget;
-                  setValues((draft) => {
-                    draft[field.name] = value;
-                  });
-                }}
-              />
-              <Show when={field.hint}>
-                <p class="text-xs text-slate-400">{field.hint}</p>
-              </Show>
-            </Field>
-          )}
-        </For>
-
-        <div class="flex justify-end gap-3 pt-2">
+    <Modal
+      title={props.title}
+      onClose={props.onClose}
+      footer={
+        <>
           <Button
             type="button"
             variant="secondary"
-            class="w-28"
             onClick={() => props.onClose()}
           >
-            Cancelar
+            {props.cancelLabel ?? "Cancelar"}
           </Button>
-          <Button type="submit" class="w-28" disabled={busy()}>
-            {props.submitLabel ?? "Salvar"}
+          <Button type="submit" form={formId} disabled={busy()}>
+            {props.confirmLabel ?? "Confirmar"}
           </Button>
-        </div>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={confirm} novalidate>
+        {props.children}
       </form>
     </Modal>
   );
 }
 
-export function showEntry(props: Omit<EntryDialogProps, keyof DialogProps>) {
-  return dialogs.open(EntryDialog, props);
+type ConfirmProps = DialogProps & {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  onConfirm: () => void | Promise<void>;
+};
+
+function ConfirmDialog(props: ConfirmProps) {
+  return (
+    <EntryDialog
+      title={props.title}
+      confirmLabel={props.confirmLabel}
+      onConfirm={props.onConfirm}
+      onClose={props.onClose}
+    >
+      <p class="whitespace-pre-line">{props.message}</p>
+    </EntryDialog>
+  );
+}
+
+/** Pergunta antes de agir: onConfirm so roda se a pessoa confirmar. */
+export function showConfirm(props: Omit<ConfirmProps, keyof DialogProps>) {
+  return dialogs.open(ConfirmDialog, props);
 }

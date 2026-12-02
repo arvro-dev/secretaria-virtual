@@ -4,11 +4,9 @@ import type { JSX } from "@solidjs/web";
 
 import { twMerge } from "tailwind-merge";
 
-import CloseIcon from "~/assets/close.svg";
-
 type ModalProps = {
   title: string;
-  /** Fecha com Esc ou com o X. */
+  /** Fecha com Esc. */
   onClose: () => void;
   icon?: JSX.Element;
   /** Botões, alinhados à direita. */
@@ -44,19 +42,13 @@ export function Modal(props: ModalProps) {
           props.class,
         )}
       >
-        <div class="flex items-center gap-2 px-5 pt-4 pb-2">
-          {props.icon}
-          <h2 id={titleId} class="flex-1 text-lg font-semibold">
-            {props.title}
-          </h2>
-          <button
-            type="button"
-            class="-mr-2 rounded-md p-1 text-slate-400 hover:bg-slate-700 hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70"
-            aria-label="Fechar"
-            onClick={() => props.onClose()}
-          >
-            <CloseIcon class="size-5" />
-          </button>
+        <div class="px-5 pt-4 pb-2">
+          <div class="mx-auto w-fit flex gap-2">
+            {props.icon}
+            <h2 id={titleId} class="text-lg font-semibold">
+              {props.title}
+            </h2>
+          </div>
         </div>
 
         <div class="overflow-y-auto px-5 pt-2 pb-5">{props.children}</div>

@@ -1,102 +1,131 @@
-import { createStore } from "solid-js";
+import { createMemo, createStore } from "solid-js";
 
 import { ID, type Row, dados } from "~/lib/api";
-import { type Pending, pending, subscribe } from "~/lib/pending";
+import { type Op, applyQueue, queue, subscribe } from "~/lib/pending";
 
 // Fora de qualquer componente: uma única instância para o app todo.
 //
-// Linhas do servidor e linhas pendentes ficam separadas: o ID de um pendente é
-// provisório e pode coincidir com um ID do servidor.
+// As telas veem uma lista só: a última tabela recebida do servidor com a fila
+// de alterações feitas fora do ar aplicada por cima. Se o servidor está fora,
+// nada falha nem muda para elas.
 
 // Última tabela recebida do servidor, por table ("PASTA/NOME"). Só em memória.
 const [tables, setTables] = createStore<Record<string, Row[]>>({});
 
-// Cópia reativa da lista de pendentes (que fica no localStorage).
-const [state, setState] = createStore<{ pending: Pending }>({ pending: {} });
+// Tabelas de cada pasta, pela última lista do servidor ("PASTA" -> ["NOME"]).
+const [folders, setFolders] = createStore<Record<string, string[]>>({});
 
-function syncPending() {
+// Cópia reativa da fila (que fica no localStorage).
+const [state, setState] = createStore<{ queue: Op[] }>({ queue: [] });
+
+// A fila mudou: atualiza a cópia e, das tabelas que saíram da fila (já
+// enviadas), busca a versão do servidor, com os IDs de verdade.
+function syncQueue() {
+  const before = new Set(state.queue.map((o) => o.table));
+  const now = queue.all();
   setState((draft) => {
-    draft.pending = pending.all();
+    draft.queue = now;
   });
+  for (const table of before)
+    if (!now.some((o) => o.table === table))
+      actions.load(table).catch(() => {});
 }
 
 if (typeof window !== "undefined") {
-  syncPending();
-  subscribe(syncPending);
-  // Outra aba mudou a lista.
-  window.addEventListener("storage", syncPending);
+  syncQueue();
+  subscribe(syncQueue);
+  window.addEventListener("storage", syncQueue); // outra aba mudou a fila
 }
 
 const hasId = (row: Row, id: number) => row[ID] === String(id);
 
-// Aplica na cópia local o que o servidor gravou (ele não devolve a tabela).
+// Aplica na cópia local o que foi direto ao servidor (ele não devolve a tabela).
 function changeTable(table: string, change: (rows: Row[]) => Row[]) {
   setTables((draft) => {
     draft[table] = change(draft[table] ?? []);
   });
 }
 
-const view = {
-  /** Linhas do servidor (a última tabela recebida). */
-  rows(table: string): Row[] {
-    return tables[table] ?? [];
-  },
-
-  /** Linhas pendentes, com ID provisório. */
-  pending(table: string): Row[] {
-    return state.pending[table] ?? [];
-  },
+// "PASTA/NOME" -> ["PASTA", "NOME"]
+const split = (table: string) => {
+  const i = table.lastIndexOf("/");
+  return [table.slice(0, i), table.slice(i + 1)];
 };
 
-// Erros: OfflineError (servidor fora) e ApiError (recusa do servidor).
+// Leitura das tabelas com a fila (ops) aplicada.
+function makeView(ops: () => Op[]) {
+  return {
+    /** Nomes das tabelas da pasta, com as recebidas e as criadas aqui (direto ou na fila). */
+    tables(folder: string): string[] {
+      const names = new Set(folders[folder] ?? []);
+      for (const t of [...Object.keys(tables), ...ops().map((o) => o.table)]) {
+        const [f, name] = split(t);
+        if (f === folder) names.add(name);
+      }
+      return [...names];
+    },
+
+    /** Linhas da tabela, com as alterações ainda na fila. */
+    rows(table: string): Row[] {
+      return applyQueue(ops(), table, tables[table] ?? []);
+    },
+  };
+}
+
+const view = makeView(() => state.queue);
+
+// Erros: só ApiError (recusa do servidor). Fora do ar, nada falha.
 const actions = {
   /** Busca a tabela no servidor. Fora do ar, fica a última recebida. */
+  /** Devolve as linhas recebidas ([] fora do ar). */
   async load(table: string) {
     const rows = await dados.list(table);
-    if (rows) {
+    if (rows)
       setTables((draft) => {
         draft[table] = rows;
       });
-    }
+    return rows ?? [];
   },
 
-  /** Insere; fora do ar, a linha fica pendente. */
+  /** Busca no servidor os nomes das tabelas da pasta. Fora do ar, fica a última lista. */
+  async loadTables(folder: string) {
+    const names = await dados.tables(folder);
+    if (names)
+      setFolders((draft) => {
+        draft[folder] = names;
+      });
+    // O store so mostra a lista nova depois do flush: devolve a recebida.
+    return names ?? view.tables(folder);
+  },
+
+  /** Insere e devolve o ID (negativo e provisório, se ficou na fila). */
   async insert(table: string, row: Row) {
-    const { id, where } = await dados.create(table, row);
-    if (where === "server")
+    const id = await dados.create(table, row);
+    if (id > 0)
       changeTable(table, (rows) => [...rows, { ...row, [ID]: String(id) }]);
+    return id;
   },
 
   async update(table: string, id: number, row: Row) {
-    await dados.update(table, id, row);
-    changeTable(table, (rows) =>
-      rows.map((r) => (hasId(r, id) ? { ...row, [ID]: r[ID] } : r)),
-    );
+    if (await dados.update(table, id, row))
+      changeTable(table, (rows) =>
+        rows.map((r) => (hasId(r, id) ? { ...row, [ID]: r[ID] } : r)),
+      );
   },
 
   async remove(table: string, id: number) {
-    await dados.remove(table, id);
-    changeTable(table, (rows) => rows.filter((r) => !hasId(r, id)));
-  },
-
-  async removeAll(table: string) {
-    await dados.removeAll(table);
-    setTables((draft) => {
-      delete draft[table];
-    });
-  },
-
-  /** Edita uma linha pendente (pelo ID provisório). */
-  updatePending(table: string, id: number, row: Row) {
-    pending.update(table, id, row);
-  },
-
-  /** Apaga uma linha pendente (pelo ID provisório). */
-  removePending(table: string, id: number) {
-    pending.remove(table, id);
+    if (await dados.remove(table, id))
+      changeTable(table, (rows) => rows.filter((r) => !hasId(r, id)));
   },
 };
 
 export function useTables() {
-  return [view, actions] as const;
+  // A fila só existe no navegador, e as páginas vêm pré-renderizadas sem ela:
+  // se ela aparecesse já na hidratação, o HTML não bateria e a lista ficaria
+  // fora da tela. Com ssrSource "client", a tela a vê só depois de hidratar.
+  const ops = createMemo(() => state.queue, {
+    ssrSource: "client",
+    loadingValue: [],
+  });
+  return [makeView(ops), actions] as const;
 }

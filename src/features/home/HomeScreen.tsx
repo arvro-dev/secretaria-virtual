@@ -1,11 +1,13 @@
-import { For, Show } from "solid-js";
+import { For, onSettled, Show } from "solid-js";
 import type { Component } from "solid-js";
 
 import type { JSX } from "@solidjs/web";
 
+import ApartmentIcon from "~/assets/apartment.svg";
 import BadgeIcon from "~/assets/badge.svg";
 import BusIcon from "~/assets/bus.svg";
 import SchoolIcon from "~/assets/school.svg";
+import { useWorkspace } from "~/stores/workspace";
 
 type Funcionalidade = {
   nome: string;
@@ -27,6 +29,10 @@ const categorias: Categoria[] = [
       { nome: "Formulário Escola Total", icone: SchoolIcon },
       { nome: "Crachás", icone: BadgeIcon, href: "/crachas" },
     ],
+  },
+  {
+    nome: "Cadastros",
+    itens: [{ nome: "Unidades", icone: ApartmentIcon, href: "/unidades" }],
   },
 ];
 
@@ -63,6 +69,11 @@ function Tile(props: { item: Funcionalidade }) {
 }
 
 export function HomeScreen() {
+  const [_, setWorkspace] = useWorkspace();
+  onSettled(() => {
+    setWorkspace("");
+  });
+
   return (
     <div class="h-full overflow-y-auto p-8">
       <div class="mx-auto flex max-w-4xl flex-col gap-8">

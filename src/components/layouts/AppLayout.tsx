@@ -3,12 +3,14 @@ import type { JSX } from "@solidjs/web";
 import { appStyle } from "~/app";
 import InfoIcon from "~/assets/info.svg";
 import { NativeStatus } from "~/features/native/NativeStatus";
+import { useWorkspace } from "~/stores/workspace";
 
 type AppLayoutProps = {
   children?: JSX.Element;
 };
 
 export function AppLayout(props: AppLayoutProps) {
+  const [workspace] = useWorkspace();
   return (
     <main
       class={`h-screen flex flex-col ${appStyle.bgCol2} ${appStyle.textCol1}`}
@@ -16,6 +18,9 @@ export function AppLayout(props: AppLayoutProps) {
       <nav
         class={`no-print relative px-5 flex flex-row justify-center items-center gap-3 ${appStyle.bgCol1}`}
       >
+        <span class="absolute mx-5 bottom-0 left-0 text-lg font-semibold">
+          {workspace()}
+        </span>
         <a
           href="/"
           class="py-5 text-4xl font-bold text-center cursor-pointer hover:underline"
