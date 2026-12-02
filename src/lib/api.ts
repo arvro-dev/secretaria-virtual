@@ -5,9 +5,10 @@
 // (pending.ts); editar e apagar falham (OfflineError).
 // Toda resposta do servidor atualiza o status para "online", e isso dispara
 // o envio dos pendentes (setStatus).
-import { ID, type Row, pending, withoutId } from "./pending.ts";
+import { pending } from "./pending.ts";
+import { ID_KEY, type Row, withoutId } from "./db.ts";
 
-export type { Row };
+export { ID_KEY as ID, type Row, withoutId };
 
 // Rotas de configuracao desativadas no nat_comp: a pasta de dados muda pelo
 // menu da bandeja ("Mudar Pasta de Dados...").
@@ -18,7 +19,6 @@ export type { Row };
 // };
 
 export const DEFAULT_PORT = 8080;
-
 const PORT_KEY = "nat_comp.porta";
 
 export function getPort(): number {
@@ -120,13 +120,16 @@ export async function ping(): Promise<boolean> {
 export type Where = "server" | "pending";
 
 // POST direto, sem fallback: usado tambem pelo envio dos pendentes.
-async function insertRow(src: string, row: Row): Promise<number> {
-  const res = await request("POST", "/api/dados", { src, row: withoutId(row) });
+async function insertRow(table: string, row: Row): Promise<number> {
+  const res = await request("POST", "/api/dados", {
+    table,
+    row: withoutId(row),
+  });
   return (await res.json()).id;
 }
 
 /**
- * Tabelas: `src` e "PASTA/NOME" (o componente grava <dados>/PASTA/NOME.csv).
+ * Tabelas: `table` e o nome da tabela, "PASTA/NOME" (o componente grava <dados>/PASTA/NOME.csv).
  * A primeira coluna e o ID; as linhas chegam com ele ("id": "7") e o servidor
  * da o ID das novas. Editar e apagar agem em todas as linhas com o ID.
  *
@@ -135,10 +138,13 @@ async function insertRow(src: string, row: Row): Promise<number> {
  */
 export const dados = {
   /** Linhas do servidor, ou null se ele estiver fora. Nao inclui pendentes. */
-  async list(src: string): Promise<Row[] | null> {
+  async list(table: string): Promise<Row[] | null> {
     let res: Response;
     try {
-      res = await request("GET", `/api/dados?src=${encodeURIComponent(src)}`);
+      res = await request(
+        "GET",
+        `/api/dados?table=${encodeURIComponent(table)}`,
+      );
     } catch (e) {
       if (e instanceof OfflineError) return null;
       throw e;
@@ -147,29 +153,29 @@ export const dados = {
   },
 
   /** Insere a linha. Fora do ar, fica pendente: o ID devolvido e provisorio. */
-  async create(src: string, row: Row): Promise<{ id: number; where: Where }> {
+  async create(table: string, row: Row): Promise<{ id: number; where: Where }> {
     try {
-      return { id: await insertRow(src, row), where: "server" };
+      return { id: await insertRow(table, row), where: "server" };
     } catch (e) {
       if (!(e instanceof OfflineError)) throw e;
-      return { id: pending.add(src, row), where: "pending" };
+      return { id: pending.add(table, row), where: "pending" };
     }
   },
 
   /** Troca o conteudo de todas as linhas com o ID. */
-  async update(src: string, id: number, row: Row): Promise<void> {
-    await request("PUT", "/api/dados", { src, id, row: withoutId(row) });
+  async update(table: string, id: number, row: Row): Promise<void> {
+    await request("PUT", "/api/dados", { table, id, row: withoutId(row) });
   },
 
   /** Apaga todas as linhas com o ID. */
-  async remove(src: string, id: number): Promise<void> {
-    await request("DELETE", "/api/dados", { src, id });
+  async remove(table: string, id: number): Promise<void> {
+    await request("DELETE", "/api/dados", { table, id });
   },
 
   /** Apaga a tabela no servidor e as linhas pendentes dela. */
-  async removeAll(src: string): Promise<void> {
-    await request("DELETE", "/api/dados", { src, "delete-all": true });
-    pending.clear(src);
+  async removeAll(table: string): Promise<void> {
+    await request("DELETE", "/api/dados", { table, "delete-all": true });
+    pending.clear(table);
   },
 };
 
@@ -178,8 +184,7 @@ let sending: Promise<void> | null = null;
 /**
  * Envia as linhas pendentes ao servidor, uma por vez (a ordem nao importa).
  *   - 201: sai da lista (o servidor deu o ID de verdade);
- *   - 400: continua na lista, com o erro em pending.errors(); nao e reenviada
- *     ate ser editada ou a pagina ser recarregada;
+ *   - 400 (recusada): continua na lista e o envio segue para a proxima;
  *   - servidor fora, 423, 500...: para e tenta na proxima chance.
  * Se ja houver um envio em andamento, devolve o mesmo.
  */
@@ -194,20 +199,15 @@ export function sendPending(): Promise<void> {
 }
 
 async function send() {
-  for (const [src, rows] of Object.entries(pending.all())) {
+  for (const [table, rows] of Object.entries(pending.all())) {
     for (const row of rows) {
-      const id = Number(row[ID]);
-      if (pending.hasError(src, id)) continue;
       try {
-        await insertRow(src, row);
+        await insertRow(table, row);
       } catch (e) {
-        if (e instanceof ApiError && e.status === 400) {
-          pending.setError(src, id, e.message);
-          continue;
-        }
+        if (e instanceof ApiError && e.status === 400) continue;
         return;
       }
-      pending.remove(src, id);
+      pending.remove(table, Number(row[ID_KEY]));
     }
   }
 }

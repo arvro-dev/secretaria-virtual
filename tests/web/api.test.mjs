@@ -50,12 +50,12 @@ globalThis.fetch = async (url, init = {}) => {
   assert.equal(pathname, "/api/dados");
 
   if ((init.method ?? "GET") === "GET") {
-    const rows = server.tables.get(searchParams.get("src"));
+    const rows = server.tables.get(searchParams.get("table"));
     return rows ? reply(200, rows) : reply(404, { err: "Tabela nao encontrada." });
   }
 
   const body = JSON.parse(init.body);
-  const rows = server.tables.get(body.src) ?? [];
+  const rows = server.tables.get(body.table) ?? [];
   const hasId = (r) => Number(r.id) === body.id;
 
   switch (init.method) {
@@ -64,21 +64,21 @@ globalThis.fetch = async (url, init = {}) => {
       const status = server.refuse.get(body.row.nome);
       if (status) return reply(status, { err: `Recusado (${status}).` });
       const id = Math.max(0, ...rows.map((r) => Number(r.id) || 0)) + 1;
-      server.tables.set(body.src, [...rows, { id: String(id), ...body.row }]);
+      server.tables.set(body.table, [...rows, { id: String(id), ...body.row }]);
       return reply(201, { id });
     }
     case "PUT": {
       if (!rows.some(hasId)) return reply(404, { err: "Nenhuma linha com esse ID." });
-      server.tables.set(body.src, rows.map((r) => (hasId(r) ? { id: r.id, ...body.row } : r)));
+      server.tables.set(body.table, rows.map((r) => (hasId(r) ? { id: r.id, ...body.row } : r)));
       return reply(204);
     }
     case "DELETE": {
       if (body["delete-all"]) {
-        server.tables.delete(body.src);
+        server.tables.delete(body.table);
         return reply(204);
       }
       if (!rows.some(hasId)) return reply(404, { err: "Nenhuma linha com esse ID." });
-      server.tables.set(body.src, rows.filter((r) => !hasId(r)));
+      server.tables.set(body.table, rows.filter((r) => !hasId(r)));
       return reply(204);
     }
   }
@@ -118,7 +118,7 @@ describe("servidor no ar", () => {
 });
 
 describe("servidor fora do ar", () => {
-  test("create guarda no localStorage, no formato src -> linhas, com ID provisorio", async () => {
+  test("create guarda no localStorage, no formato tabela -> linhas, com ID provisorio", async () => {
     server.up = false;
     assert.deepEqual(await dados.create(SRC, bia), { id: 1, where: "pending" });
     assert.deepEqual(await dados.create(SRC, bia), { id: 2, where: "pending" }); // linhas iguais: ok
@@ -166,17 +166,13 @@ describe("envio dos pendentes", () => {
     assert.deepEqual(server.tables.get("OUTRA/TABELA"), [{ id: "1", ...caio }]);
   });
 
-  test("linha recusada (400) continua pendente, com o erro, e nao e reenviada", async () => {
+  test("linha recusada (400) continua pendente e o envio segue para as outras", async () => {
     server.refuse.set("Bia", 400);
     const id = pending.add(SRC, bia);
     pending.add(SRC, caio);
     await sendPending();
     assert.deepEqual(pending.list(SRC), [{ id: String(id), ...bia }]);
-    assert.deepEqual(pending.errors(), [{ src: SRC, id, message: "Recusado (400)." }]);
-
-    server.refuse.delete("Bia");
-    await sendPending();
-    assert.equal(pending.list(SRC).length, 1, "so volta a ser enviada depois de editada");
+    assert.deepEqual(server.tables.get(SRC), [ana, { id: "2", ...caio }]);
   });
 
   test("servidor fora ou arquivo em uso (423) para o envio e mantem tudo", async () => {
@@ -189,7 +185,6 @@ describe("envio dos pendentes", () => {
     server.refuse.set("Bia", 423);
     await sendPending();
     assert.equal(pending.list(SRC).length, 1);
-    assert.deepEqual(pending.errors(), []);
   });
 
   test("apagar a tabela no servidor apaga tambem os pendentes dela", async () => {
