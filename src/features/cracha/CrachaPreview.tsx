@@ -3,22 +3,33 @@ import { For } from "solid-js";
 import { IconCidadeEducadora } from "~/components/brands/IconCidadeEducadora";
 import IconSantos from "~/components/brands/IconSantos";
 
-export function CrachaPreview() {
+export type CrachaInfo = {
+  ume: string,
+  ano: number,
+  nome: string,
+  sala: string,
+  umeTel: string,
+  resTel: string,
+  responsavel: string,
+  autorizados: Array<String>,
+};
+
+export function CrachaPreview(props:CrachaInfo) {
   return (
     <div class="w-fit bg-white text-black">
       <div class="w-58 h-90 flex flex-col justify-between px-2 border-2 overflow-hidden font-bold [&_h1]:text-[14pt] [&_h2]:text-[9pt] text-center">
-        <h1>UME Monte Cabrão</h1>
+        <h1>{props.ume}</h1>
 
-        <span class="font-normal text-[12pt]">(13)9999999</span>
+        <span class="font-normal text-[12pt]">{props.umeTel}</span>
 
         <div class="relative flex flex-row items-center text-[14pt]">
           <span class="absolute w-[1ch] ml-2 whitespace-break-spaces font-bold text-red-500">
-            2 0 2 6
+            {props.ano}
           </span>
           <div class="w-26 h-32 mx-auto border"></div>
         </div>
 
-        <div class="h-26 border whitespace-break-spaces"></div>
+        <div class="h-26 border whitespace-break-spaces">{props.nome}</div>
 
         <h2>O uso deste crachá é obrigatório para utilizar o transporte.</h2>
       </div>
@@ -41,7 +52,7 @@ export function CrachaPreview() {
 
         <div class="px-1 font-bold [&_h2]:text-[9pt]">
           <h2 class="text-center">
-            {`Ano: ${2026} - Turma: `} <span class="border-b">1-A</span>{" "}
+            {`Ano: ${props.ano} - Turma: `} <span class="border-b">{props.sala}</span>{" "}
           </h2>
           <h2 class="text-center">Autorizados a buscar no ponto:</h2>
 
@@ -49,7 +60,9 @@ export function CrachaPreview() {
             <For each={Array.from({ length: 7 })} keyed={false}>
               {(_, i) => (
                 <li>
-                  hello
+                  {props.autorizados[i]?.toString()
+                  + "  "
+                  + props.autorizados[i+7]?.toString()}
                   <hr class="ml-3"></hr>
                 </li>
               )}
@@ -57,10 +70,10 @@ export function CrachaPreview() {
           </ol>
 
           <h2>Telefones:</h2>
-          <h2>11111</h2>
+          <h2>{props.resTel}</h2>
           <hr />
           <h2>Responsável:</h2>
-          <h2>11111</h2>
+          <h2>{props.responsavel}</h2>
           <hr />
         </div>
       </div>
