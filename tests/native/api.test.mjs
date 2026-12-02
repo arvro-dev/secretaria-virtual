@@ -80,8 +80,17 @@ describe("/api/dados", () => {
 
   test("POST em tabela nova a cria com ID na primeira coluna", async () => {
     const res = await call("POST", "/api/dados", { table: "/" + SRC, row: { nome: "Davi", mãe: "Rosa" } }); // "/" no inicio
-    assert.deepEqual(await res.json(), { id: 1 });
-    assert.equal(await readFile(join(server.dataDir, `${SRC}.csv`), "utf8"), "\uFEFFid;nome;mãe\r\n1;Davi;Rosa\r\n");
+    assert.deepEqual(await res.json(), { id: 10 }); // 8 e 9 ja foram dados (e apagados): sem reaproveitar
+    assert.equal(await readFile(join(server.dataDir, "id.txt"), "utf8"), "10");
+    assert.equal(await readFile(join(server.dataDir, `${SRC}.csv`), "utf8"), "\uFEFFid;nome;mãe\r\n10;Davi;Rosa\r\n");
+  });
+
+  test("GET list devolve as tabelas da pasta, sem a extensao", async () => {
+    await writeFile(join(server.dataDir, "TRANSPORTE ESCOLAR", "1º-A.csv"), "﻿id\r\n");
+    const list = (dir) => call("GET", `/api/dados/list?table=${encodeURIComponent(dir)}`);
+    assert.deepEqual(await (await list("TRANSPORTE ESCOLAR")).json(), ["1º-A", "ALUNOS"]);
+    assert.deepEqual(await (await list("NAO EXISTE")).json(), []);
+    assert.equal((await list("../x")).status, 400);
   });
 
   test("recusa tabela fora da pasta de dados", async () => {

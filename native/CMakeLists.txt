@@ -34,7 +34,7 @@ foreach(origin IN LISTS ORIGIN_LINES)
 endforeach()
 message(STATUS "Origens permitidas: ${ORIGINS} localhost, 127.0.0.1")
 
-project(nat_comp VERSION 0.1.0 LANGUAGES CXX)
+project(nat_comp VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

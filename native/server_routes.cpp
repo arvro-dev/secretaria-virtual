@@ -52,11 +52,14 @@ namespace
   // relative_path(): "/PASTA/NOME" (ou "C:/PASTA/NOME") tambem fica dentro da
   // pasta de dados. Sem isso o operador / trocaria a pasta de dados pelo
   // caminho absoluto, e a tabela seria recusada.
+  fs::path data_path(const std::string& name)
+  {
+    return ServerConfig::get_instance().data_dir() / fs::u8path(name).relative_path();
+  }
+
   fs::path table_path(const std::string& table)
   {
-    fs::path path = ServerConfig::get_instance().data_dir() / fs::u8path(table).relative_path();
-    path += ".csv";
-    return path;
+    return data_path(table) += ".csv";
   }
 
   // Le o corpo JSON (um objeto). Em erro, ja responde 400.
@@ -156,6 +159,24 @@ namespace
     }
 
     res.set_content(csv_to_json(table), "application/json");
+  }
+
+  // GET /api/dados/list?table=PASTA        -> ["NOME", ...] (tabelas da pasta)
+  void list_data(const httplib::Request& req, httplib::Response& res)
+  {
+    const std::string name = req.get_param_value("table");
+    if (name.empty()) return send_error(res, 400, "Informe \"table\".");
+
+    std::vector<std::string> names;
+    const DbStatus st = DB::list(data_path(name), names);
+    if (st != DbStatus::Ok) return send_db_error(res, st);
+
+    json::StringBuffer buf;
+    json::Writer<json::StringBuffer> writer(buf);
+    writer.StartArray();
+    for (const std::string& n : names) writer.String(n);
+    writer.EndArray();
+    res.set_content(buf.GetString(), buf.GetSize(), "application/json");
   }
 
   // POST /api/dados  {"table": "...", "row": {...}}               -> 201 {"id": 8}
@@ -484,6 +505,7 @@ void register_routes(httplib::Server& svr)
   svr.Get("/api/ping", ping);
 
   svr.Get("/api/dados", get_data);
+  svr.Get("/api/dados/list", list_data);
   svr.Post("/api/dados", create_data);
   svr.Put ("/api/dados", update_data);
   svr.Delete("/api/dados", delete_data);

@@ -1,5 +1,6 @@
 #include "db.h"
 #include "log.h"
+#include "server_config.h"
 #include "utils.h"
 
 #include <algorithm>
@@ -72,6 +73,26 @@ namespace
     return from_csv(file.read(table));
   }
 
+  // Proximo ID, unico em toda a pasta de dados: o ultimo dado (id.txt) + 1,
+  // ou o maior ID da tabela + 1, o que for maior (o .txt pode ter sumido ou
+  // sido editado). Le e grava com o arquivo travado.
+  DbStatus next_id(long long table_max, long long& id)
+  {
+    LockedFile file;
+    const FileStatus st = file.open(ServerConfig::get_instance().data_dir() / "id.txt",
+                                    OpenMode::CreateIfMissing, LOCK_TIMEOUT_MS);
+    if (st != FileStatus::Ok) return st == FileStatus::Locked ? DbStatus::Locked : DbStatus::IoError;
+
+    std::string text;
+    if (file.read_all(text) != FileStatus::Ok) return DbStatus::IoError;
+    text.erase(text.find_last_not_of(" \t\r\n") + 1);
+
+    long long last = 0;
+    DB::row_id({text}, last);   // vazio ou invalido: 0
+    id = std::max(last, table_max) + 1;
+    return file.write_all(std::to_string(id)) == FileStatus::Ok ? DbStatus::Ok : DbStatus::IoError;
+  }
+
   bool has_id(const CsvRow& row, long long id)
   {
     long long row_id = 0;
@@ -115,6 +136,21 @@ bool DB::row_id(const CsvRow& row, long long& id)
   return errno == 0 && end != begin && *end == '\0';
 }
 
+DbStatus DB::list(const fs::path& dir, std::vector<std::string>& names)
+{
+  if (!is_inside_data_dir(dir)) return DbStatus::InvalidName;
+
+  std::error_code ec;
+  if (!fs::exists(dir, ec)) return ec ? DbStatus::IoError : DbStatus::Ok;
+
+  for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+    if (it->path().extension() == ".csv") names.push_back(it->path().stem().u8string());
+  if (ec) return DbStatus::IoError;
+
+  std::sort(names.begin(), names.end());
+  return DbStatus::Ok;
+}
+
 DbStatus DB::read(const fs::path& path, CsvTable& out)
 {
   CsvFile file;
@@ -150,22 +186,23 @@ DbStatus DB::insert_val(const fs::path& path, const Row& row, long long& id)
       if (f.first != ID_COLUMN) table.header.push_back(f.first);
   }
 
-  id = 0;
+  long long max = 0;
   for (const CsvRow& r : table.rows)
   {
     long long n = 0;
-    if (row_id(r, n)) id = std::max(id, n);
+    if (row_id(r, n)) max = std::max(max, n);
   }
-  ++id;
 
   CsvRow csv_row;
-  st = to_csv_row(table.header, row, std::to_string(id), csv_row);
+  st = to_csv_row(table.header, row, "", csv_row);
+  if (st == DbStatus::Ok) st = next_id(max, id);
   if (st != DbStatus::Ok)
   {
     if (file.created()) file.remove();   // nao deixa arquivo vazio
     return st;
   }
 
+  csv_row[0] = std::to_string(id);
   table.rows.push_back(std::move(csv_row));
   st = from_csv(file.write(table));
   if (st != DbStatus::Ok && file.created()) file.remove();

@@ -34,7 +34,9 @@ const char* db_status_message(DbStatus st);
 // ServerConfig::data_dir(); caminho fora dela -> InvalidName.
 //
 // A primeira coluna e sempre o ID (cabecalho "id"). O ID de uma linha nova e
-// o maior ID numerico da tabela + 1 (IDs vazios ou nao numericos nao contam).
+// unico em toda a pasta de dados e nunca reaproveitado: vem do contador em
+// <pasta de dados>/id.txt (o ultimo ID dado), ou do maior ID numerico da
+// tabela + 1, se for maior (IDs vazios ou nao numericos nao contam).
 // O arquivo pode ter sido editado no Excel e nada e conferido: pode haver
 // IDs repetidos, e update_val/delete_val agem em todas as linhas com o ID.
 // Linhas iguais sao permitidas.
@@ -44,6 +46,10 @@ class DB
 {
 public:
   static constexpr const char* ID_COLUMN = "id";
+
+  // Nomes das tabelas (.csv) direto na pasta, sem a extensao, em ordem.
+  // Pasta que nao existe: lista vazia.
+  static DbStatus list(const fs::path& dir, std::vector<std::string>& names);
 
   // Le a tabela inteira.
   static DbStatus read(const fs::path& path, CsvTable& out);
