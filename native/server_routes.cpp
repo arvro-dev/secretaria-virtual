@@ -52,9 +52,9 @@ namespace
   // relative_path(): "/PASTA/NOME" (ou "C:/PASTA/NOME") tambem fica dentro da
   // pasta de dados. Sem isso o operador / trocaria a pasta de dados pelo
   // caminho absoluto, e a tabela seria recusada.
-  fs::path table_path(const std::string& src)
+  fs::path table_path(const std::string& table)
   {
-    fs::path path = ServerConfig::get_instance().data_dir() / fs::u8path(src).relative_path();
+    fs::path path = ServerConfig::get_instance().data_dir() / fs::u8path(table).relative_path();
     path += ".csv";
     return path;
   }
@@ -71,19 +71,19 @@ namespace
     return true;
   }
 
-  // Le o corpo JSON e o caminho da tabela ("src"). Em erro, ja responde 400.
+  // Le o corpo JSON e o caminho da tabela ("table"). Em erro, ja responde 400.
   bool parse_body(const httplib::Request& req, httplib::Response& res,
                   json::Document& body, fs::path& path)
   {
     if (!parse_json(req, res, body)) return false;
 
-    if (!body.HasMember("src") || !body["src"].IsString() || body["src"].GetStringLength() == 0)
+    if (!body.HasMember("table") || !body["table"].IsString() || body["table"].GetStringLength() == 0)
     {
-      send_error(res, 400, "Informe \"src\".");
+      send_error(res, 400, "Informe \"table\".");
       return false;
     }
 
-    path = table_path(body["src"].GetString());
+    path = table_path(body["table"].GetString());
     return true;
   }
 
@@ -128,15 +128,15 @@ namespace
   // Dados
   // --------------------------------------------------------------------------
 
-  // GET /api/dados?src=PASTA/NOME          -> todas as linhas
-  // GET /api/dados?src=PASTA/NOME&id=7     -> as linhas com o ID 7 (404 se nenhuma)
+  // GET /api/dados?table=PASTA/NOME          -> todas as linhas
+  // GET /api/dados?table=PASTA/NOME&id=7     -> as linhas com o ID 7 (404 se nenhuma)
   void get_data(const httplib::Request& req, httplib::Response& res)
   {
-    const std::string src = req.get_param_value("src");
-    if (src.empty()) return send_error(res, 400, "Informe \"src\".");
+    const std::string name = req.get_param_value("table");
+    if (name.empty()) return send_error(res, 400, "Informe \"table\".");
 
     CsvTable table;
-    const DbStatus st = DB::read(table_path(src), table);
+    const DbStatus st = DB::read(table_path(name), table);
     if (st != DbStatus::Ok) return send_db_error(res, st);
 
     if (req.has_param("id"))
@@ -158,7 +158,7 @@ namespace
     res.set_content(csv_to_json(table), "application/json");
   }
 
-  // POST /api/dados  {"src": "...", "row": {...}}               -> 201 {"id": 8}
+  // POST /api/dados  {"table": "...", "row": {...}}               -> 201 {"id": 8}
   void create_data(const httplib::Request& req, httplib::Response& res)
   {
     json::Document body;
@@ -174,7 +174,7 @@ namespace
     res.set_content("{\"id\":" + std::to_string(id) + "}", "application/json");
   }
 
-  // PUT /api/dados  {"src": "...", "id": 7, "row": {...}}       -> 204
+  // PUT /api/dados  {"table": "...", "id": 7, "row": {...}}       -> 204
   void update_data(const httplib::Request& req, httplib::Response& res)
   {
     json::Document body;
@@ -189,8 +189,8 @@ namespace
     res.status = 204;
   }
 
-  // DELETE /api/dados  {"src": "...", "id": 7}            apaga as linhas com o ID
-  //                    {"src": "...", "delete-all": true}  apaga a tabela inteira
+  // DELETE /api/dados  {"table": "...", "id": 7}            apaga as linhas com o ID
+  //                    {"table": "...", "delete-all": true}  apaga a tabela inteira
   void delete_data(const httplib::Request& req, httplib::Response& res)
   {
     json::Document body;

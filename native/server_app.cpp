@@ -103,7 +103,7 @@ namespace
     });
   }
 
-  // Uma linha por resposta: "DELETE /api/dados src=T/ALUNOS -> 404 {"err":"..."}".
+  // Uma linha por resposta: "GET /api/dados table=T/ALUNOS -> 404 {"err":"..."}".
   // O corpo so entra em erro, onde ele e a descricao enviada ao cliente.
   void log_responses(httplib::Server& svr)
   {
@@ -114,7 +114,8 @@ namespace
       if (req.path == "/api/ping") return;
 
       std::string line = req.method + " " + req.path;
-      if (req.has_param("src")) line += " src=" + req.get_param_value("src");
+      for (const char* key : {"table", "src"})   // tabela ou imagem
+        if (req.has_param(key)) line += std::string(" ") + key + "=" + req.get_param_value(key);
       line += " -> " + std::to_string(res.status);
 
       if (res.status < 400) return log_info(line);
