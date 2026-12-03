@@ -12,7 +12,8 @@ export default function SobrePage() {
   return (
     <AppLayout>
       <div class="h-full overflow-y-auto p-8">
-        <section class="mx-auto flex max-w-3xl flex-col gap-4">
+        <section class="mx-auto flex max-w-3xl flex-col gap-4 text-lg">
+          <p>Feito para você 😉</p>
           <p>
             A Secretaria Virtual foi desenvolvida com o principal intuito de
             facilitar o trabalho do secretário escolar da prefeitura de Santos.
