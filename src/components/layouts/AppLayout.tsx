@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { appStyle } from "~/app";
 import InfoIcon from "~/assets/info.svg";
 import { NativeStatus } from "~/features/native/NativeStatus";
+import { url } from "~/lib/url";
 import { useWorkspace } from "~/stores/workspace";
 
 type AppLayoutProps = {
@@ -22,7 +23,7 @@ export function AppLayout(props: AppLayoutProps) {
           {workspace()}
         </span>
         <a
-          href="/"
+          href={url("/")}
           class="py-5 text-4xl font-bold text-center cursor-pointer hover:underline"
         >
           SECRETARIA VIRTUAL
@@ -30,7 +31,10 @@ export function AppLayout(props: AppLayoutProps) {
 
         <div class="absolute mx-5 bottom-0 right-0 text-lg flex flex-row items-center gap-5">
           <NativeStatus />
-          <a class="flex items-center gap-1 hover:underline" href="/sobre">
+          <a
+            class="flex items-center gap-1 hover:underline"
+            href={url("/sobre")}
+          >
             <InfoIcon />
             Sobre...
           </a>

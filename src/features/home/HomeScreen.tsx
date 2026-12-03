@@ -1,4 +1,4 @@
-import { For, onSettled, Show } from "solid-js";
+import { For, Show, onSettled } from "solid-js";
 import type { Component } from "solid-js";
 
 import type { JSX } from "@solidjs/web";
@@ -7,6 +7,7 @@ import ApartmentIcon from "~/assets/apartment.svg";
 import BadgeIcon from "~/assets/badge.svg";
 import BusIcon from "~/assets/bus.svg";
 import SchoolIcon from "~/assets/school.svg";
+import { url } from "~/lib/url";
 import { useWorkspace } from "~/stores/workspace";
 
 type Funcionalidade = {
@@ -58,7 +59,7 @@ function Tile(props: { item: Funcionalidade }) {
     >
       {(href) => (
         <a
-          href={href()}
+          href={url(href())}
           class={`${tileClass} transition duration-150 ease-out hover:bg-slate-600 active:scale-[0.97]`}
         >
           {content()}

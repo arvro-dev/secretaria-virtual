@@ -8,6 +8,7 @@ import {
   SALAS,
   parseSalaTurma,
 } from "~/lib/db";
+import { url } from "~/lib/url";
 import { useTables } from "~/stores/tables";
 import { useWorkspace } from "~/stores/workspace";
 
@@ -113,7 +114,7 @@ export function CrachaScreen() {
       table: used.map((g) => g.table).join(";"),
       ids: used.map((g) => g.ids.join(",")).join(";"),
     });
-    window.open(`/crachas/imprimir?${query}`, "_blank");
+    window.open(url(`/crachas/imprimir?${query}`), "_blank");
   };
 
   onSettled(() => {

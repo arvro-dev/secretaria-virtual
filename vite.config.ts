@@ -5,7 +5,12 @@ import { fileRoutes } from "filesystem-routing/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { svgComponent } from "./vite/svg.ts";
 
+// Pasta do site no servidor: "/secretaria-virtual" no GitHub Pages (BASE_PATH
+// no build); vazio quando o site fica na raiz.
+const base = (process.env.BASE_PATH ?? "").replace(/\/$/, "") + "/";
+
 export default defineConfig({
+  base,
   plugins: [
     svgComponent(),
     fileRoutes(),
@@ -20,6 +25,7 @@ export default defineConfig({
   },
   nitro: {
     preset: "static",
+    baseURL: base,
     prerender: {
       crawlLinks: true,
       failOnError: true,

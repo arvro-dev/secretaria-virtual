@@ -8,6 +8,7 @@ import { pageRoutes } from "virtual:file-routes";
 import "./app.css";
 import { DialogHost } from "./components/ui/dialogs/DialogHost";
 import { ping } from "./lib/api";
+import { url } from "./lib/url";
 
 export const appStyle = {
   bgCol1: "bg-slate-800",
@@ -22,6 +23,7 @@ export const appStyle = {
 // (ou ele recebe foco/toque), para o clique trocar de pagina sem esperar.
 const Router = createRouter({
   routes: fileRoutes(pageRoutes),
+  base: url(""),
   preloadLinks: intentPreload(),
 });
 

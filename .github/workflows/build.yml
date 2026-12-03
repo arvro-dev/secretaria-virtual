@@ -1,0 +1,88 @@
+name: Build package
+on:
+  push:
+    branches: [ main ]
+    tags: [ '*' ]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  # Site estatico (GitHub Pages).
+  web:
+    name: Build site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: install
+        run: npm ci
+      - name: test
+        run: node --test "tests/web/*.test.mjs"
+      - name: build
+        run: npm run build
+        env:
+          BASE_PATH: '/secretaria-virtual'
+      - name: upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.output/public/'
+
+  # Componente nativo (Windows) e os testes dele.
+  native:
+    name: Build nat_comp e testes
+    runs-on: windows-latest
+    permissions:
+      contents: write   # anexar os .exe na release (tags)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          install: >-
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja
+      - name: build nat_comp
+        shell: msys2 {0}
+        run: |
+          cp native/origins.example.txt native/origins.txt
+          cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: install
+        run: npm ci
+      - name: test
+        run: node --test "tests/native/*.test.mjs"
+      - name: upload nat_comp
+        uses: actions/upload-artifact@v4
+        with:
+          name: nat_comp
+          path: build/nat_comp_*.exe
+      - name: release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/nat_comp_*.exe
+
+  deploy:
+    name: Deploy
+    needs: [ web, native ]
+    # Publica so o que entra na main (ou tag); pull request apenas compila e testa.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
