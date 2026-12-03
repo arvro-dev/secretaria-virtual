@@ -89,3 +89,7 @@ Para publicar o site numa subpasta (como no GitHub Pages), defina
 
 Roda os testes do site e do nat_comp. Os do nat_comp usam o executável em
 `build/`, então compile antes.
+
+## Licença
+
+Distribuído sob a [GNU GPL v3.0](LICENSE).
