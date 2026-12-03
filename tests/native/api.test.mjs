@@ -1,7 +1,8 @@
 // Testes da API do nat_comp (componente nativo).
 
 import assert from "node:assert/strict";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { get } from "node:http";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -81,8 +82,15 @@ describe("/api/dados", () => {
   test("POST em tabela nova a cria com ID na primeira coluna", async () => {
     const res = await call("POST", "/api/dados", { table: "/" + SRC, row: { nome: "Davi", mãe: "Rosa" } }); // "/" no inicio
     assert.deepEqual(await res.json(), { id: 10 }); // 8 e 9 ja foram dados (e apagados): sem reaproveitar
-    assert.equal(await readFile(join(server.dataDir, "id.txt"), "utf8"), "10");
+    assert.equal(await readFile(join(server.dataDir, ".id"), "utf8"), "10");
+    assert.match(execFileSync("attrib", [join(server.dataDir, ".id")], { encoding: "utf8" }), /^[ A-Z]*\bH\b/); // oculto
     assert.equal(await readFile(join(server.dataDir, `${SRC}.csv`), "utf8"), "\uFEFFid;nome;mãe\r\n10;Davi;Rosa\r\n");
+  });
+
+  test("sem o .id (apagado), o ID novo continua maior que os da tabela", async () => {
+    await rm(join(server.dataDir, ".id"));
+    const res = await call("POST", "/api/dados", { table: SRC, row: { nome: "Eva", mãe: "Rosa" } });
+    assert.deepEqual(await res.json(), { id: 11 });
   });
 
   test("GET list devolve as tabelas da pasta, sem a extensao", async () => {

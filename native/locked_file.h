@@ -23,6 +23,7 @@ enum class OpenMode
 {
   Existing,         // falha com NotFound se o arquivo nao existir
   CreateIfMissing,  // cria o arquivo (e as pastas) se nao existir
+  CreateHidden,     // como CreateIfMissing, mas o arquivo criado fica oculto
 };
 
 // Arquivo aberto com trava obrigatoria do Windows: enquanto estiver aberto,

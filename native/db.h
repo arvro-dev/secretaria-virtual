@@ -34,9 +34,10 @@ const char* db_status_message(DbStatus st);
 // ServerConfig::data_dir(); caminho fora dela -> InvalidName.
 //
 // A primeira coluna e sempre o ID (cabecalho "id"). O ID de uma linha nova e
-// unico em toda a pasta de dados e nunca reaproveitado: vem do contador em
-// <pasta de dados>/id.txt (o ultimo ID dado), ou do maior ID numerico da
-// tabela + 1, se for maior (IDs vazios ou nao numericos nao contam).
+// unico em toda a pasta de dados e nunca reaproveitado: vem do contador no
+// arquivo oculto <pasta de dados>/.id (o ultimo ID dado), ou do maior ID
+// numerico da tabela + 1, se for maior (IDs vazios ou nao numericos nao
+// contam): sem o .id, nunca repete um ID da tabela.
 // O arquivo pode ter sido editado no Excel e nada e conferido: pode haver
 // IDs repetidos, e update_val/delete_val agem em todas as linhas com o ID.
 // Linhas iguais sao permitidas.

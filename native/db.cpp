@@ -73,14 +73,15 @@ namespace
     return from_csv(file.read(table));
   }
 
-  // Proximo ID, unico em toda a pasta de dados: o ultimo dado (id.txt) + 1,
-  // ou o maior ID da tabela + 1, o que for maior (o .txt pode ter sumido ou
-  // sido editado). Le e grava com o arquivo travado.
+  // Proximo ID, unico em toda a pasta de dados: o ultimo dado (arquivo oculto
+  // .id) + 1, ou o maior ID da tabela + 1, o que for maior: se o .id for
+  // apagado ou editado, nunca sai um ID que ja existe na tabela. Le e grava
+  // com o arquivo travado.
   DbStatus next_id(long long table_max, long long& id)
   {
     LockedFile file;
-    const FileStatus st = file.open(ServerConfig::get_instance().data_dir() / "id.txt",
-                                    OpenMode::CreateIfMissing, LOCK_TIMEOUT_MS);
+    const FileStatus st = file.open(ServerConfig::get_instance().data_dir() / ".id",
+                                    OpenMode::CreateHidden, LOCK_TIMEOUT_MS);
     if (st != FileStatus::Ok) return st == FileStatus::Locked ? DbStatus::Locked : DbStatus::IoError;
 
     std::string text;

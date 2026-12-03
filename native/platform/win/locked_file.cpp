@@ -41,7 +41,8 @@ FileStatus LockedFile::open(const fs::path& path, OpenMode mode, unsigned timeou
 {
   close();
 
-  const bool create = mode == OpenMode::CreateIfMissing;
+  const bool create = mode != OpenMode::Existing;
+  const DWORD attrs = mode == OpenMode::CreateHidden ? FILE_ATTRIBUTE_HIDDEN : FILE_ATTRIBUTE_NORMAL;
   if (create && !ensure_parent_dir(path)) return FileStatus::IoError;
 
   const auto deadline =
@@ -54,7 +55,7 @@ FileStatus LockedFile::open(const fs::path& path, OpenMode mode, unsigned timeou
     // outro programa ja estiver com o arquivo aberto para escrita.
     HANDLE h = CreateFileW(
       path.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE, FILE_SHARE_READ,
-      nullptr, create ? OPEN_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+      nullptr, create ? OPEN_ALWAYS : OPEN_EXISTING, attrs, nullptr);
 
     if (h != INVALID_HANDLE_VALUE)
     {
