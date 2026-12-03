@@ -1,6 +1,6 @@
 # Secretaria Virtual
 
-A [Secretaria Virtual](https://github.com/arvro-dev/secretaria-virtual/releases) 
+A [Secretaria Virtual](https://arvro-dev.github.io/secretaria-virtual/) 
 foi desenvolida com o principal intuito de facilitar o trabalho do secretário
 escolar da prefeitura de Santos.
 
