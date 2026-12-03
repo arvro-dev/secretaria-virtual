@@ -1,6 +1,6 @@
 # Secretaria Virtual
 
-A [Secretaria Virtual](https://github.com/codexx-dev/secretaria-virtual/releases) 
+A [Secretaria Virtual](https://github.com/arvro-dev/secretaria-virtual/releases) 
 foi desenvolida com o principal intuito de facilitar o trabalho do secretário
 escolar da prefeitura de Santos.
 
@@ -43,12 +43,12 @@ O site roda no navegador, e os dados ficam no seu computador, em planilhas
 ## Instalação
 
 1. Baixe o nat_comp na página de
-   [Releases](https://github.com/codexx-dev/secretaria-virtual/releases) (win 8, 10 e 11).
+   [Releases](https://github.com/arvro-dev/secretaria-virtual/releases) (win 8, 10 e 11).
 2. Execute o arquivo baixado. Ele se instala em
    `%APPDATA%\SecretariaVirtual`, passa a iniciar junto com o Windows e
    aparece como um ícone na bandeja. Como o executável não é assinado, o
    Windows pode mostrar um aviso na primeira vez.
-3. Abra o site: https://codexx-dev.github.io/secretaria-virtual/
+3. Abra o site: https://arvro-dev.github.io/secretaria-virtual/
 
 Os dados ficam em `Documentos\SecretariaVirtual`. Para usar outra pasta,
 clique no ícone da bandeja e escolha **Mudar Pasta de Dados...**. Pelo

@@ -5,4 +5,4 @@
 # Uma origem por linha: esquema, host e porta, sem caminho.
 # Linhas vazias e linhas que comecam com # sao ignoradas.
 # localhost e 127.0.0.1 sao sempre aceitos e nao precisam estar aqui.
-https://codexx-dev.github.io
+https://arvro-dev.github.io

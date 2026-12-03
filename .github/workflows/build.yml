@@ -63,10 +63,31 @@ jobs:
       - name: test
         run: node --test "tests/native/*.test.mjs"
       - name: upload nat_comp
+        id: upload-unsigned
         uses: actions/upload-artifact@v4
         with:
           name: nat_comp
           path: build/nat_comp_*.exe
+      # Assinatura de codigo (SignPath Foundation). So roda em tags e depois
+      # de configurar a variavel SIGNPATH_ORGANIZATION_ID (Settings > Secrets
+      # and variables > Actions > Variables) e o segredo SIGNPATH_API_TOKEN.
+      - name: sign nat_comp
+        id: sign
+        if: startsWith(github.ref, 'refs/tags/') && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: secretaria-virtual
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+          # Se a SignPath devolver o .zip em vez dos arquivos, ajuste aqui.
+      - name: use signed executables
+        if: steps.sign.outcome == 'success'
+        shell: bash
+        run: cp signed/nat_comp_*.exe build/
       - name: release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
