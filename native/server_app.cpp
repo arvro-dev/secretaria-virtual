@@ -125,7 +125,7 @@ namespace
   }
 }
 
-bool ServerApp::start()
+bool ServerApp::start(int port)
 {
   const ServerConfig& config = ServerConfig::get_instance();
 
@@ -135,18 +135,18 @@ bool ServerApp::start()
     return false;
   }
 
-  filter_requests(m_svr, config.port());
+  filter_requests(m_svr, port);
   log_responses(m_svr);
   register_routes(m_svr);
 
-  if (!m_svr.bind_to_port(IP, config.port()))
+  if (!m_svr.bind_to_port(IP, port))
   {
-    log_error("Porta " + std::to_string(config.port()) + " ocupada. O servidor nao pode ser iniciado.");
+    log_error("Porta " + std::to_string(port) + " ocupada. O servidor nao pode ser iniciado.");
     return false;
   }
   m_thread = std::thread([this] { m_svr.listen_after_bind(); });
 
-  log_info("Servidor em http://" + std::string(IP) + ":" + std::to_string(config.port()));
+  log_info("Servidor em http://" + std::string(IP) + ":" + std::to_string(port));
   return true;
 }
 

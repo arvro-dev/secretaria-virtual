@@ -149,3 +149,23 @@ SysTray::Action SysTray::run(const fs::path& config_file, const std::function<vo
   UnregisterClassW(CLASS_NAME, inst);
   return state.action;
 }
+
+bool SysTray::close_running()
+{
+  // Cada instancia tem uma janela invisivel desta classe (ver run()). O
+  // WM_CLOSE a fecha como o menu Encerrar; se nao encerrar em 10 s, a forca.
+  while (HWND w = FindWindowW(CLASS_NAME, nullptr))
+  {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    HANDLE proc = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, pid);
+    if (!proc) return false;
+
+    PostMessageW(w, WM_CLOSE, 0, 0);
+    if (WaitForSingleObject(proc, 10000) != WAIT_OBJECT_0) TerminateProcess(proc, 1);
+    const bool ended = WaitForSingleObject(proc, 5000) == WAIT_OBJECT_0;
+    CloseHandle(proc);
+    if (!ended) return false;
+  }
+  return true;
+}

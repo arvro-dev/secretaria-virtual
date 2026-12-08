@@ -34,7 +34,7 @@ foreach(origin IN LISTS ORIGIN_LINES)
 endforeach()
 message(STATUS "Origens permitidas: ${ORIGINS} localhost, 127.0.0.1")
 
-project(nat_comp VERSION 1.0.0 LANGUAGES CXX)
+project(nat_comp VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -93,8 +93,8 @@ set(NAT_COMP_DEFINITIONS
   NAT_COMP_ORIGINS=${ORIGINS}               # origens de origins.txt (CORS)
 )
 
-# Log: sempre em <instalacao>/log.txt. A janela do log abre com --console
-# (padrao no Debug); ver main.cpp.
+# Log: sempre em <instalacao>/log.txt. A janela do log abre com --console;
+# ver main.cpp.
 
 # Icone do executavel (public/ do frontend).
 set(ICON_PATH ${CMAKE_CURRENT_SOURCE_DIR}/../public/favicon.ico)

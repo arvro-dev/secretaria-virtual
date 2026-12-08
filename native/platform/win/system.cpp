@@ -14,6 +14,11 @@ namespace
 {
   constexpr const wchar_t* RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
   constexpr const wchar_t* RUN_NAME = L"SecretariaVirtual";
+
+  // "Programas e Recursos" / "Aplicativos" das Configuracoes. Em HKCU: vale so
+  // para o usuario atual e nao precisa de administrador.
+  constexpr const wchar_t* UNINSTALL_KEY =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SecretariaVirtual";
 }
 
 fs::path get_install_dir()
@@ -83,6 +88,57 @@ bool disable_autostart(long& error)
   const LSTATUS r = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_NAME);
   error = r;
   return r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND;
+}
+
+bool enable_uninstall_entry(const fs::path& exe, long& error)
+{
+  const std::pair<const wchar_t*, std::wstring> values[] = {
+    {L"DisplayName", L"Secretaria Virtual"},
+    {L"DisplayVersion", L"" NAT_COMP_VERSION},
+    {L"DisplayIcon", exe.wstring()},
+    {L"UninstallString", L"\"" + exe.wstring() + L"\" --uninstall"},
+  };
+  LSTATUS r = ERROR_SUCCESS;
+  for (const auto& [name, value] : values)   // a chave e criada no primeiro
+    if (r == ERROR_SUCCESS)
+      r = RegSetKeyValueW(HKEY_CURRENT_USER, UNINSTALL_KEY, name, REG_SZ, value.c_str(),
+                          static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+  error = r;
+  return r == ERROR_SUCCESS;
+}
+
+bool disable_uninstall_entry(long& error)
+{
+  const LSTATUS r = RegDeleteKeyW(HKEY_CURRENT_USER, UNINSTALL_KEY);
+  error = r;
+  return r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND;
+}
+
+bool remove_dir_after_exit(const fs::path& dir)
+{
+  // cmd.exe da pasta do sistema, nao o primeiro que aparecer no PATH.
+  wchar_t sys_dir[MAX_PATH];
+  const UINT len = GetSystemDirectoryW(sys_dir, MAX_PATH);
+  if (len == 0 || len >= MAX_PATH) return false;
+
+  // Um cmd escondido tenta apagar a pasta a cada segundo (o ping e a espera),
+  // por ate 30 s: o rd falha enquanto este executavel estiver em uso.
+  const std::wstring d = L"\"" + dir.wstring() + L"\"";
+  std::wstring cmd = L"\"" + (fs::path(sys_dir) / L"cmd.exe").wstring() +
+                     L"\" /d /s /c \"for /l %i in (1,1,30) do @(rd /s /q " + d +
+                     L" 2>nul & if exist " + d + L" (ping -n 2 127.0.0.1 >nul) else exit /b)\"";
+
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  // Pasta atual fora de "dir", senao o proprio cmd a prenderia.
+  if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                      sys_dir, &si, &pi))
+    return false;
+
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return true;
 }
 
 bool start_new_instance(const std::string& args)

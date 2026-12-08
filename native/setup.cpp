@@ -49,11 +49,14 @@ bool Setup::install()
   long r = 0;
   if (!enable_autostart(dst, r))
     log_error("App instalado, mas a inicializacao automatica falhou: " + system_error_message(r));
+  if (!enable_uninstall_entry(dst, r))
+    log_error("App instalado, mas o registro em Programas falhou: " + system_error_message(r));
 
   log_info("App instalado em " + quoted(install_dir) + ".");
   return true;
 }
 
+// Os registros saem antes da pasta: se falharem, da para repetir. Os dados do usuario ficam.
 bool Setup::uninstall()
 {
   const fs::path install_dir = get_install_dir();
@@ -69,12 +72,15 @@ bool Setup::uninstall()
     log_error("Falha ao remover a inicializacao automatica: " + system_error_message(r));
     return false;
   }
-
-  std::error_code ec;
-  fs::remove_all(install_dir, ec);
-  if (ec)
+  if (!disable_uninstall_entry(r))
   {
-    log_error("Falha ao remover a pasta de instalacao " + quoted(install_dir) + ": " + describe(ec));
+    log_error("Falha ao remover o registro em Programas: " + system_error_message(r));
+    return false;
+  }
+
+  if (!remove_dir_after_exit(install_dir))
+  {
+    log_error("Falha ao iniciar a remocao da pasta de instalacao " + quoted(install_dir) + ".");
     return false;
   }
   return true;

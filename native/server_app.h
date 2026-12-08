@@ -13,6 +13,6 @@ public:
   ServerApp() = default;
   ~ServerApp() { stop(); }
 
-  bool start();
+  bool start(int port);
   void stop();
 };

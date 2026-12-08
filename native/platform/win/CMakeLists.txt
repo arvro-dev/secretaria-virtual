@@ -35,7 +35,7 @@ function(add_nat_comp target httplib_dir winnt)
   target_link_libraries(${target} PRIVATE ws2_32 shell32 ole32 uuid)
 
   # Aplicativo de janela: abre sem console. O log aparece numa janela propria
-  # (--console, padrao no Debug), que pode ser fechada sem encerrar o app.
+  # (--console), que pode ser fechada sem encerrar o app.
   set_property(TARGET ${target} PROPERTY WIN32_EXECUTABLE TRUE)
   if(MSVC)
     target_link_options(${target} PRIVATE /ENTRY:mainCRTStartup)   # continua usando main()

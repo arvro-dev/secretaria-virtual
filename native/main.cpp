@@ -53,26 +53,37 @@ namespace
 
 // Argumentos:
 //   --no-install      roda sem se instalar (usado pelos testes automatizados)
-//   --console         abre a janela do log (padrao no Debug)
-//   --no-console      nao abre a janela do log (inclusive no Debug)
+//   --console         abre a janela do log
+//   --port N          usa a porta N em vez da configurada (nao grava no config.json)
+//   --uninstall       desinstala, sem perguntar (comando de "Programas e Recursos")
 //   --log-viewer PID  uso interno: e a janela do log do processo PID
 int main(int argc, char* argv[])
 {
   bool install = true;
-#ifdef NDEBUG
   bool console = false;
-#else
-  bool console = true;
-#endif
+  bool uninstall = false;
+  int port_arg = 0;
 
   for (int i = 1; i < argc; ++i)
   {
     const std::string_view arg = argv[i];
     if (arg == "--no-install") install = false;
     else if (arg == "--console") console = true;
-    else if (arg == "--no-console") console = false;
+    else if (arg == "--uninstall") uninstall = true;
+    else if (arg == "--port" && i + 1 < argc) port_arg = std::atoi(argv[++i]);
     else if (arg == "--log-viewer" && i + 1 < argc)
       return run_log_window(log_file(), std::strtoul(argv[i + 1], nullptr, 10));
+  }
+
+  if (uninstall)
+  {
+    // A instancia da bandeja prende o executavel: encerra antes.
+    if (!SysTray::close_running() || !Setup().uninstall())
+    {
+      show_message(APP_NAME, "Não foi possível desinstalar. Veja o log em:\n" + log_file().u8string(), true);
+      return 1;
+    }
+    return 0;
   }
 
   // Antes do primeiro log: a janela mostra o fim do log.txt e segue dali.
@@ -82,10 +93,13 @@ int main(int argc, char* argv[])
   get_executable_path(exe);
   log_info("Iniciado: versao " NAT_COMP_VERSION ", " + quoted(exe));
 
+  if (port_arg <= 0 || port_arg > 65535) port_arg = 0;   // invalida: ignorada
+  const int port = port_arg ? port_arg : ServerConfig::get_instance().port();
+
   if (install) Setup().install();
 
   ServerApp server;
-  if (!server.start())
+  if (!server.start(port))
   {
     log_error("Encerrado: o servidor nao iniciou.");
     return 1;
@@ -99,8 +113,10 @@ int main(int argc, char* argv[])
   if (action == SysTray::Action::Restart)
   {
     log_info("Reiniciando.");
-    // A nova instancia mantem a janela do log como estava.
-    if (!start_new_instance(console ? "--console" : "--no-console"))
+    // A nova instancia mantem a janela do log e o --port como estavam.
+    std::string args = console ? "--console" : "";
+    if (port_arg) args += " --port " + std::to_string(port_arg);
+    if (!start_new_instance(args))
       log_error("Falha ao iniciar a nova instancia.");
   }
   else

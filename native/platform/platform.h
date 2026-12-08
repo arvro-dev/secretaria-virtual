@@ -60,6 +60,19 @@ bool enable_autostart(const fs::path& exe, long& error);
 // Remove o registro. Nao e erro se ele ja nao existir.
 bool disable_autostart(long& error);
 
+// Registra o app na lista de programas instalados do sistema, para o usuario
+// atual, com o comando "exe --uninstall" para desinstalar. Plataformas sem
+// essa lista nao fazem nada. Em caso de falha, "error" recebe o codigo do sistema.
+bool enable_uninstall_entry(const fs::path& exe, long& error);
+
+// Remove o app da lista. Nao e erro se ele ja nao estiver la.
+bool disable_uninstall_entry(long& error);
+
+// Apaga a pasta "dir" (e tudo dentro) depois que este processo encerrar: no
+// Windows o executavel em uso nao pode ser apagado. Nao espera; false se nao
+// conseguir iniciar a remocao.
+bool remove_dir_after_exit(const fs::path& dir);
+
 // Inicia uma nova instancia do executavel, com os argumentos dados (ASCII).
 bool start_new_instance(const std::string& args = "");
 

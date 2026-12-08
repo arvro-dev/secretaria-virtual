@@ -16,4 +16,8 @@ public:
   // Encerrar. "Abrir Configuracao..." abre config_file no Bloco de Notas;
   // "Mudar Pasta de Dados..." chama change_data_dir.
   static Action run(const fs::path& config_file, const std::function<void()>& change_data_dir);
+
+  // Encerra as instancias do app abertas na bandeja (do usuario atual).
+  // false se alguma continuar rodando.
+  static bool close_running();
 };

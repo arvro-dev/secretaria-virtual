@@ -44,7 +44,7 @@ export async function startServer({ editConfig = () => {} } = {}) {
   const configFile = join(installDir, "config.json");
   await writeFile(configFile, JSON.stringify(config));
 
-  const proc = spawn(EXE, ["--no-install", "--no-console"], {
+  const proc = spawn(EXE, ["--no-install"], {
     env: { ...process.env, APPDATA: join(root, "appdata") },
     stdio: "ignore",
   });
