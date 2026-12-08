@@ -97,8 +97,9 @@ jobs:
   deploy:
     name: Deploy
     needs: [ web, native ]
-    # Publica so o que entra na main (ou tag); pull request apenas compila e testa.
-    if: github.event_name != 'pull_request'
+    # Publica so o que entra na main: o ambiente github-pages recusa tags, e
+    # pull request apenas compila e testa.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
