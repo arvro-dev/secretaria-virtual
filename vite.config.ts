@@ -23,6 +23,11 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
   },
+  build: {
+    // O Chrome 109 e o ultimo do Windows 8 e nao entende oklch() nem
+    // color-mix(), usados pelo Tailwind: o build gera as cores equivalentes.
+    cssTarget: "chrome109",
+  },
   nitro: {
     preset: "static",
     baseURL: base,
